@@ -46,6 +46,7 @@ import { ACCEPT, extractFile } from "../lib/files";
 import { IMAGE_ACCEPT, rubricImageText } from "../lib/rubric-image";
 import { prepareMaterial, dataUrl } from "../lib/material-files";
 import { MATERIAL_ACCEPT, type MaterialRef } from "../lib/materials";
+import PerfectExamples from "./perfect-examples";
 import MaterialPreview from "./material-preview";
 import { calibrationExamples } from "../lib/calibration";
 import { filenameStudentName, type DetectedStudentName } from "../lib/student-names";
@@ -470,6 +471,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
               instructions: current.instructions,
               criteria: current.criteria,
               exemplar: current.exemplar,
+              perfectExamples: current.perfectExamples,
               text: item.text,
               materialId: item.material?.id,
               rubricMaterialId: current.rubricMaterial?.id,
@@ -1222,6 +1224,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                     )}
                   </div>
                 </section>
+                <PerfectExamples key={a.id} assignment={a} busy={!!busy} aiReady={aiReady} onChange={examples => change(v => v.id === a.id ? { ...v, perfectExamples: examples } : v)} />
                 <section className="panel instructor-reference">
                   <h3>Grade like your instructor</h3>
                   <p>Use your past scores and comments to calibrate partial credit and feedback on the same rubric. Only instructor reference grades are used; AI proposals are never treated as instructor examples.</p>

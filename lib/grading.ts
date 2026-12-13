@@ -46,6 +46,16 @@ export const submissionSchema = z.object({
   review: z.array(scoreSchema).max(20).optional(),
   feedback: z.string().max(12000).optional(),
 });
+export const perfectExampleSchema = z.object({
+  id: z.string().min(1).max(80),
+  title: z.string().min(1).max(250),
+  text: z.string().max(20000),
+  notes: z.string().max(4000),
+  material: materialRefSchema.optional(),
+  submissionId: z.string().max(80).optional(),
+  criteria: z.array(criterionSchema).min(1).max(20),
+}).refine(v => !!v.material || v.text.trim().length >= 20, "Provide an original file or at least 20 characters of exemplary work.");
+export type PerfectExample = z.infer<typeof perfectExampleSchema>;
 export const assignmentSchema = z.object({
   id: z.string().min(1).max(80),
   title: z.string().min(1).max(200),
@@ -55,6 +65,7 @@ export const assignmentSchema = z.object({
   rubricMaterial: materialRefSchema.optional(),
   exemplarMaterial: materialRefSchema.optional(),
   exemplar: z.string().max(60000),
+  perfectExamples: z.array(perfectExampleSchema).max(4).optional(),
   confirmed: z.boolean(),
   calibrationSourceId: z.string().max(80).optional(),
   calibrationMode: z.enum(["automatic", "off"]).optional(),

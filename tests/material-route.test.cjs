@@ -52,3 +52,31 @@ test('grading uses owner-scoped instructor references and excludes the target st
   const selfResponse=await POST(new Request('https://grading.example/api/ai',{method:'POST',body:JSON.stringify(self)}));assert.equal(selfResponse.status,200);assert.equal((await selfResponse.json()).calibrationCount,0);
   calibrationRecords=[];
 });
+
+
+test('perfect-score references include original visuals and links, and exclude stale rubrics and self references', async () => {
+  const data = await request().json();
+  data.calibrationMode = 'off'; data.submissionId = 'target';
+  const example = { id: 'perfect', title: 'Excellent work', text: 'A full-credit answer with clear visual reasoning.', notes: 'All axes and sources are clearly labeled.', criteria: data.criteria, material: { id: ids[1], name: 'model.png', kind: 'image', images: 0, links: [], warnings: [] } };
+  data.perfectExamples = [example,
+    { ...example, id: 'self', title: 'SELF EXAMPLE', submissionId: 'target' },
+    { ...example, id: 'stale', title: 'STALE EXAMPLE', criteria: [{ ...data.criteria[0], maxPoints: 5 }] },
+    { ...example, id: 'same-file', title: 'SAME FILE', material: { ...example.material, id: ids[2] } }];
+  global.fetch = async (url, options) => {
+    const payload = JSON.parse(options.body), parts = payload.input[0].content;
+    assert(payload.instructions.includes('full-credit benchmarks'));
+    assert(payload.instructions.includes('Equally strong alternative approaches'));
+    assert(parts.some(p => p.text?.includes('Instructor-designated benchmark: 10 / 10')));
+    assert(parts.some(p => p.text?.includes('PERFECT-SCORE EXAMPLE: Excellent work FILE')));
+    assert(parts.some(p => p.text?.includes('PERFECT-SCORE EXAMPLE: Excellent work — retrieved linked content')));
+    assert.equal(parts.filter(p => p.type === 'input_image').length, 4);
+    assert(!JSON.stringify(payload).includes('SELF EXAMPLE'));
+    assert(!JSON.stringify(payload).includes('STALE EXAMPLE'));
+    assert(!JSON.stringify(payload).includes('SAME FILE'));
+    return Response.json({ status: 'completed', output: [{ content: [{ type: 'output_text', text: JSON.stringify({ assessable: true, scores: [{ criterionId: 'a', points: 9, feedback: 'Clear work; one axis needs units.', evidence: '' }], summary: 'Add units.', flags: [] }) }] }] });
+  };
+  const response = await POST(new Request('https://grading.example/api/ai', { method: 'POST', body: JSON.stringify(data) }));
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert(result.sources.some(s => s.label === 'PERFECT-SCORE EXAMPLE: Excellent work' && s.status === 'included'));
+});
