@@ -155,3 +155,16 @@ test("screenshot review notes stay with the saved rubric source within its size 
   assert(rubricImageText({ text: "x".repeat(54000), warnings: Array(10).fill("x".repeat(500)) }).length < 60000);
   assert.equal(imageResultSchema.safeParse({ text: "", warnings: [] }).success, false);
 });
+
+import { canGradeSubmission } from "../lib/grading.ts";
+test("screenshot submissions require explicit transcription review; existing text submissions still grade", () => {
+  const text = "A student's original response with sufficient content.";
+  assert(canGradeSubmission({ text }));
+  assert(!canGradeSubmission({ text, sourceKind: "screenshot" }));
+  assert(!canGradeSubmission({ text, sourceKind: "screenshot", extractionReviewed: false }));
+  assert(canGradeSubmission({ text, sourceKind: "screenshot", extractionReviewed: true }));
+  assert(!canGradeSubmission({ text: "", sourceKind: "screenshot", extractionReviewed: true }));
+  assert.equal(imageInputSchema.parse({ image: "data:image/png;base64,AAAA", purpose: "submission" }).purpose, "submission");
+  assert.equal(imageInputSchema.parse({ image: "data:image/png;base64,AAAA" }).purpose, "rubric");
+  assert(!imageInputSchema.safeParse({ image: "data:image/png;base64,AAAA", purpose: "grade" }).success);
+});

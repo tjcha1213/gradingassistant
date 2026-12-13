@@ -23,6 +23,9 @@ export const submissionSchema = z.object({
   name: z.string().max(160),
   studentId: z.string().max(100),
   filename: z.string().max(250),
+  sourceKind: z.literal("screenshot").optional(),
+  extractionReviewed: z.boolean().optional(),
+  extractionWarnings: z.array(z.string().max(500)).max(10).optional(),
   text: z.string().max(60000),
   status: z.enum(["ready", "proposed", "reviewed", "error"]),
   error: z.string().max(2000).optional(),
@@ -158,4 +161,8 @@ export function exportCSV(a: Assignment, includeDrafts = false) {
     "\uFEFF" +
     [header, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n")
   );
+}
+
+export function canGradeSubmission(s: Submission) {
+  return s.text.trim().length >= 20 && (s.sourceKind !== "screenshot" || s.extractionReviewed === true);
 }

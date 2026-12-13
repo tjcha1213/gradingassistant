@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import {
   newAssignment,
+  canGradeSubmission,
   possible,
   total,
   validateRubric,
@@ -93,6 +94,8 @@ export default function Workspace({ displayName }: { displayName: string }) {
     [pasteText, setPasteText] = useState(""),
     [exportDrafts, setExportDrafts] = useState(false);
   const [rubricImage, setRubricImage] = useState<{ assignmentId: string; name: string; url: string } | null>(null);
+  const studentImages = useRef(new Map<string, { file: File; url: string }>());
+  useEffect(() => () => { for (const image of studentImages.current.values()) URL.revokeObjectURL(image.url); }, []);
   const revision = useRef(0),
     stop = useRef(false),
     running = useRef(false),
@@ -273,9 +276,20 @@ export default function Workspace({ displayName }: { displayName: string }) {
         continue;
       }
       try {
-        const text = await extractFile(file);
+        const isScreenshot = /\.(png|jpe?g|webp)$/i.test(file.name);
+        const id = crypto.randomUUID();
+        let text = "";
+        if (isScreenshot) {
+          if (file.size > 10 * 1024 * 1024) throw new Error("Screenshot exceeds the 10 MB limit.");
+          if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) throw new Error("Use PNG, JPEG or WebP screenshots.");
+          const url = URL.createObjectURL(file);
+          const img = new Image(); img.src = url;
+          try { await img.decode(); } catch { URL.revokeObjectURL(url); throw new Error("This image is damaged or unsupported."); }
+          studentImages.current.set(id, { file, url });
+        } else text = await extractFile(file);
         added.push({
-          id: crypto.randomUUID(),
+          id,
+          ...(isScreenshot ? { sourceKind: "screenshot" as const, extractionReviewed: false } : {}),
           name: file.name.replace(/\.[^.]+$/, "").replace(/[_-]/g, " "),
           studentId: "",
           filename: file.name,
@@ -293,6 +307,28 @@ export default function Workspace({ displayName }: { displayName: string }) {
     );
     if (failures.length) setError(failures.join("\n"));
     setBusy("");
+  }
+  async function readStudentScreenshots(only?: string) {
+    if (!a || busy) return;
+    const queue = a.submissions.filter(s => s.sourceKind === "screenshot" && (only ? s.id === only : !s.text) && studentImages.current.has(s.id));
+    setBusy("Reading submission screenshots"); setError("");
+    const failures: string[] = [];
+    for (const [i, s] of queue.entries()) {
+      setNotice(`Reading ${i + 1} of ${queue.length}: ${s.filename}`);
+      try {
+        const file = studentImages.current.get(s.id)!.file;
+        const image = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader(); reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error("Could not read image.")); reader.readAsDataURL(file);
+        });
+        const result = await post<{ text: string; warnings: string[] }>("/api/rubric-image", { image, purpose: "submission" });
+        modifySubmission(s.id, v => ({ ...v, text: result.text, extractionWarnings: result.warnings, extractionReviewed: false, result: undefined, review: undefined, feedback: undefined, error: undefined, status: "ready" }));
+      } catch (e) {
+        failures.push(`${s.filename}: ${(e as Error).message}`);
+      }
+    }
+    setBusy(""); setNotice("Compare each transcription with its screenshot and confirm it before grading. Save changes to retain the text.");
+    if (failures.length) setError(failures.join("\n"));
   }
   async function draftRubric() {
     if (!a) return;
@@ -362,7 +398,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
       return;
     }
     const queue = a.submissions.filter((s) =>
-      only ? s.id === only : !s.result && s.text.trim().length >= 20,
+      canGradeSubmission(s) && (only ? s.id === only : !s.result),
     );
     if (!queue.length) return;
     if (
@@ -535,7 +571,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
     );
   const reviewed = a.submissions.filter((s) => s.status === "reviewed").length,
     proposed = a.submissions.filter((s) => s.status === "proposed").length,
-    pending = a.submissions.filter((s) => !s.result).length;
+    pending = a.submissions.filter((s) => !s.result && canGradeSubmission(s)).length;
   const visible = a.submissions.filter(
     (s) =>
       (filter === "all" || s.status === filter) &&
@@ -1230,7 +1266,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                   ref={uploadRef}
                   type="file"
                   multiple
-                  accept={ACCEPT}
+                  accept={`${ACCEPT},${IMAGE_ACCEPT}`}
                   aria-label="Upload student submissions"
                   disabled={!!busy}
                   onChange={(e) => {
@@ -1239,8 +1275,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                   }}
                 />
                 <span className="muted">
-                  PDF, DOCX, TXT, MD · 10 MB per file · Text-based PDFs, up to
-                  40 pages
+                  PNG, JPG, WebP, PDF, DOCX, TXT, MD · 10 MB per file · Text-based PDFs, up to 40 pages. Each file is one submission; combine multiple pages into one document. Screenshots need transcription review before grading.
                 </span>
                 <button
                   className="text-button"
@@ -1319,6 +1354,11 @@ export default function Workspace({ displayName }: { displayName: string }) {
                   </div>
                 </form>
               )}
+              {a.submissions.some(s => s.sourceKind === "screenshot") && <div className="inline-note">
+                <span>Screenshots: read, check the transcription, then confirm it in individual review. Images are sent to OpenAI for reading; previews last only this session. Saved transcriptions and review notes remain available.</span>
+                <button className="secondary" disabled={!!busy || !aiReady || !a.submissions.some(s => s.sourceKind === "screenshot" && !s.text && studentImages.current.has(s.id))} onClick={() => void readStudentScreenshots()}>Read pending screenshots</button>
+                {!aiReady && <span>AI connection required for automatic recognition. You can enter a transcription manually.</span>}
+              </div>}
               <div className="list-heading">
                 <div>
                   <h3>Files ready for your review</h3>
@@ -1341,7 +1381,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                       <div className="file-meta">
                         <strong>{s.filename}</strong>
                         <small>
-                          {s.text.length.toLocaleString()} characters extracted
+                          {s.sourceKind === "screenshot" && !s.extractionReviewed ? "Screenshot · transcription needs review · " : ""}{s.text.length.toLocaleString()} characters extracted
                         </small>
                       </div>
                       <label>
@@ -1379,7 +1419,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                         className="secondary"
                         onClick={() => selectSubmission(s.id)}
                       >
-                        View text
+                        Review submission
                       </button>
                       <button
                         className="icon danger"
@@ -1399,6 +1439,9 @@ export default function Workspace({ displayName }: { displayName: string }) {
                               (x) => x.id !== s.id,
                             ),
                           }));
+                          const image = studentImages.current.get(s.id);
+                          if (image) URL.revokeObjectURL(image.url);
+                          studentImages.current.delete(s.id);
                           if (selected === s.id) setSelected("");
                         }}
                       >
@@ -1582,10 +1625,21 @@ export default function Workspace({ displayName }: { displayName: string }) {
                             {active.text.length.toLocaleString()} characters
                           </span>
                         </summary>
-                        <pre>{active.text}</pre>
+                        {active.sourceKind === "screenshot" ? <div className="screenshot-review">
+                          {studentImages.current.has(active.id) ? <>
+                            <img className="rubric-thumbnail" src={studentImages.current.get(active.id)!.url} alt={`Submission screenshot for ${active.name}`} />
+                            <details><summary>Inspect at original size</summary><div className="rubric-image-scroll"><img src={studentImages.current.get(active.id)!.url} alt="Full resolution student submission" /></div></details>
+                            {!active.text && <button className="secondary" disabled={!!busy || !aiReady} onClick={() => void readStudentScreenshots(active.id)}>Read submission screenshot</button>}
+                          </> : <p>Image preview is no longer available after refresh. Refer to the original screenshot when reviewing the saved transcription.</p>}
+                          {!!active.extractionWarnings?.length && <div className="alert error"><div><strong>Check these details against the original:</strong><ul>{active.extractionWarnings.map((w, i) => <li key={i}>{w}</li>)}</ul></div></div>}
+                          <label>Submission transcription
+                            <textarea rows={12} maxLength={60000} value={active.text} disabled={!!busy || !!active.result} onChange={e => modifySubmission(active.id, v => ({ ...v, text: e.target.value, extractionReviewed: false }))} placeholder="Read the screenshot or enter its exact text here. Preserve the student's wording and mistakes." />
+                          </label>
+                          {!active.result && <label><input type="checkbox" checked={!!active.extractionReviewed} disabled={!!busy || active.text.trim().length < 20} onChange={e => modifySubmission(active.id, v => ({ ...v, extractionReviewed: e.target.checked }))} /> I checked this transcription against the screenshot and resolved unclear details.</label>}
+                          {active.result && <p>Transcription is locked because this submission has a grade.</p>}
+                        </div> : <pre>{active.text}</pre>}
                         <p className="muted">
-                          Grading uses this extracted text, not visual layout,
-                          images, or handwritten content.
+                          Grading uses the reviewed text. For screenshots, check equations, handwriting and visual descriptions against the original; unreadable details must not count as student mistakes.
                         </p>
                       </details>
                       {active.result ? (
@@ -1741,14 +1795,14 @@ export default function Workspace({ displayName }: { displayName: string }) {
                           <div className="actions">
                             <button
                               className="primary"
-                              disabled={!!busy || !aiReady || !a.confirmed}
+                              disabled={!!busy || !aiReady || !a.confirmed || !canGradeSubmission(active)}
                               onClick={() => gradeBatch(active.id)}
                             >
                               Generate grade
                             </button>
                             <button
                               className="secondary"
-                              disabled={!!busy || !a.confirmed}
+                              disabled={!!busy || !a.confirmed || !canGradeSubmission(active)}
                               onClick={() => manualGrade(active)}
                             >
                               Grade manually
@@ -1759,7 +1813,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                       {active.result && (
                         <button
                           className="text-button"
-                          disabled={!!busy || !aiReady || !a.confirmed}
+                          disabled={!!busy || !aiReady || !a.confirmed || !canGradeSubmission(active)}
                           onClick={() => gradeBatch(active.id)}
                         >
                           <Sparkles size={16} /> Generate a fresh proposal
