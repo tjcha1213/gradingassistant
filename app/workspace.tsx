@@ -41,6 +41,7 @@ import {
   type Result,
 } from "../lib/grading";
 import { ACCEPT, extractFile } from "../lib/files";
+import { IMAGE_ACCEPT, rubricImageText } from "../lib/rubric-image";
 import { sampleAssignment } from "../lib/sample";
 type Tab = "setup" | "submissions" | "review";
 type WorkspacePayload = { assignments: SavedAssignment[]; aiReady: boolean };
@@ -91,6 +92,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
     [pasteName, setPasteName] = useState(""),
     [pasteText, setPasteText] = useState(""),
     [exportDrafts, setExportDrafts] = useState(false);
+  const [rubricImage, setRubricImage] = useState<{ assignmentId: string; name: string; url: string } | null>(null);
   const revision = useRef(0),
     stop = useRef(false),
     running = useRef(false),
@@ -210,7 +212,24 @@ export default function Workspace({ displayName }: { displayName: string }) {
     setBusy("Reading file");
     setError("");
     try {
+      if (key === "rubricSource" && /\.(png|jpe?g|webp)$/i.test(file.name)) {
+        if (file.size > 10 * 1024 * 1024) throw new Error("Screenshot exceeds the 10 MB limit.");
+        const url = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error("Could not read this screenshot."));
+          reader.readAsDataURL(file);
+        });
+        if (!/^data:image\/(png|jpeg|webp);base64,/.test(url)) throw new Error("Use a PNG, JPEG or WebP screenshot.");
+        const img = new Image();
+        img.src = url;
+        try { await img.decode(); } catch { throw new Error("This image is damaged or unsupported. Export it as PNG or JPEG."); }
+        setRubricImage({ assignmentId: a!.id, name: file.name, url });
+        setNotice("Screenshot ready. Click Read screenshot, then compare every criterion and score with the image.");
+        return;
+      }
       const text = await extractFile(file);
+      if (key === "rubricSource") setRubricImage(null);
       change((v) => ({ ...v, [key]: text }));
       setNotice(`${file.name} is ready. Review the extracted text below.`);
     } catch (e) {
@@ -218,6 +237,20 @@ export default function Workspace({ displayName }: { displayName: string }) {
     } finally {
       setBusy("");
     }
+  }
+  async function readRubricScreenshot() {
+    if (!a || !rubricImage || rubricImage.assignmentId !== a.id || a.confirmed) return;
+    setBusy("Reading rubric screenshot");
+    setError("");
+    setNotice("");
+    try {
+      const result = await post<{ text: string; warnings: string[] }>("/api/rubric-image", { image: rubricImage.url });
+      change(v => ({ ...v, rubricSource: rubricImageText(result) }));
+      setNotice(result.warnings.length
+        ? "Screenshot read with review notes. Resolve the marked details in the text below before drafting or confirming the rubric."
+        : "Screenshot read. Compare the extracted text with the image, including every level, descriptor and point value, before drafting the rubric.");
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(""); }
   }
   async function importStudents(files: FileList | File[]) {
     if (!a) return;
@@ -896,10 +929,10 @@ export default function Workspace({ displayName }: { displayName: string }) {
                           >
                             <Upload size={24} />
                             <strong>Click to upload or drop a file</strong>
-                            <span>PDF, DOCX, TXT, MD · up to 10 MB</span>
+                            <span>{key === "rubricSource" ? "PNG, JPG, WebP screenshots; PDF, DOCX, TXT, MD" : "PDF, DOCX, TXT, MD"} · up to 10 MB</span>
                             <input
                               type="file"
-                              accept={ACCEPT}
+                              accept={key === "rubricSource" ? `${ACCEPT},${IMAGE_ACCEPT}` : ACCEPT}
                               aria-label={`Upload ${title.toLowerCase()}`}
                               onChange={(e) => {
                                 if (e.target.files?.[0])
@@ -908,6 +941,20 @@ export default function Workspace({ displayName }: { displayName: string }) {
                               }}
                             />
                           </label>
+                          {key === "rubricSource" && <p className="screenshot-help">For screenshots, include the complete rubric with readable text and all column headers. Reading sends the image to OpenAI; review the result before grading.</p>}
+                          {key === "rubricSource" && rubricImage?.assignmentId === a.id && (
+                            <div className="screenshot-review">
+                              <strong>{rubricImage.name}</strong>
+                              <img className="rubric-thumbnail" src={rubricImage.url} alt="Uploaded rubric screenshot for comparison with extracted text" />
+                              <details>
+                                <summary>Inspect at original size</summary>
+                                <div className="rubric-image-scroll"><img src={rubricImage.url} alt="Full resolution rubric screenshot" /></div>
+                              </details>
+                              <button type="button" className="primary" disabled={!!busy || !aiReady} onClick={() => void readRubricScreenshot()}>Read screenshot</button>
+                              <button type="button" onClick={() => setRubricImage(null)}>Remove screenshot</button>
+                              <p>{aiReady ? "Reading replaces the source text below. Check every row, level and score after reading." : "AI connection required to read screenshots automatically. You can transcribe the image below for now."} The image preview lasts for this session; extracted text is included when you save.</p>
+                            </div>
+                          )}
                           <label className="small-label">
                             {help}
                             <textarea

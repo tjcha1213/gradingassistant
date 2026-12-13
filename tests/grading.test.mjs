@@ -140,3 +140,18 @@ test("instructor scores are exported instead of the proposal", () => {
   assert(exportCSV(edited).includes("Instructor feedback"));
   assert.equal(total(edited.submissions[0].result.scores), 80);
 });
+
+import { imageInputSchema, imageResultSchema, rubricImageText } from "../lib/rubric-image.ts";
+test("rubric screenshots reject URLs, active formats, malformed and oversized payloads", () => {
+  assert(imageInputSchema.safeParse({ image: "data:image/png;base64,aGVsbG8=" }).success);
+  for (const image of ["https://example.com/image.png", "data:image/svg+xml;base64,AAAA", "data:image/png;base64,<>!", "data:image/png;base64," + "A".repeat(14000000)]) {
+    assert.equal(imageInputSchema.safeParse({ image }).success, false);
+  }
+});
+test("screenshot review notes stay with the saved rubric source within its size limit", () => {
+  const result = imageResultSchema.parse({ text: "Criterion: Evidence; strong: 10 points; developing: [unreadable]", warnings: ["Evidence row, developing score is blurred."] });
+  assert(rubricImageText(result).includes("developing: [unreadable]"));
+  assert(rubricImageText(result).includes(result.warnings[0]));
+  assert(rubricImageText({ text: "x".repeat(54000), warnings: Array(10).fill("x".repeat(500)) }).length < 60000);
+  assert.equal(imageResultSchema.safeParse({ text: "", warnings: [] }).success, false);
+});
