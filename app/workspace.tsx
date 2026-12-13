@@ -47,6 +47,7 @@ import { ACCEPT, extractFile } from "../lib/files";
 import { IMAGE_ACCEPT, rubricImageText } from "../lib/rubric-image";
 import { prepareMaterial, dataUrl } from "../lib/material-files";
 import { MATERIAL_ACCEPT, type MaterialRef } from "../lib/materials";
+import { updateAssignmentInPlace } from "../lib/assignment-order";
 import { DeadlineControl, SubmissionTiming } from "./deadline-control";
 import { lateness } from "../lib/lateness";
 import EditableAssignmentName from "./editable-assignment-name";
@@ -164,10 +165,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
     );
     revision.current = data.revision;
     next = { ...next, updatedAt: data.updatedAt };
-    setSaved((items) => [
-      { assignment: next, revision: data.revision },
-      ...items.filter((s) => s.assignment.id !== next.id),
-    ]);
+    setSaved(items => updateAssignmentInPlace(items, { assignment: next, revision: data.revision }));
     setDirty(false);
     return next;
   }
@@ -584,7 +582,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
       const next = { ...base, title };
       const data = await post<{ revision: number; updatedAt: string }>("/api/workspace", { assignment: next, revision: stored?.revision ?? 0 });
       const updated = { ...next, updatedAt: data.updatedAt };
-      setSaved(rows => [{ assignment: updated, revision: data.revision }, ...rows.filter(row => row.assignment.id !== id)]);
+      setSaved(rows => updateAssignmentInPlace(rows, { assignment: updated, revision: data.revision }));
       if (current) {
         setA(value => value?.id === id ? { ...value, title, updatedAt: data.updatedAt } : value);
         revision.current = data.revision;
@@ -822,7 +820,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
               <button className="secondary" disabled={!!busy} onClick={() => openAssignment()}><Plus size={16} /> Create assignment</button>
             </div>
             <div className="assignment-cards">
-              {[{ assignment: a, revision: revision.current }, ...saved.filter(row => row.assignment.id !== a.id)].map(item => {
+              {updateAssignmentInPlace(saved, { assignment: a, revision: revision.current }).map(item => {
                 const current = item.assignment.id === a.id;
                 return <article className={"assignment-card " + (current ? "current" : "")} key={item.assignment.id}>
                   <button type="button" className="assignment-card-open" aria-label={`Open assignment ${item.assignment.title}`} aria-current={current ? "page" : undefined} disabled={!!busy} onClick={() => { if (current) setTab("setup"); else openAssignment(item); }} />

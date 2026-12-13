@@ -5,7 +5,7 @@ export async function GET(request: Request) {
   try {
     const user = await owner(request);
     const result = await runtime.DB.prepare(
-      "SELECT payload, revision FROM assignments WHERE owner = ? ORDER BY updated_at DESC",
+      "SELECT payload, revision FROM assignments WHERE owner = ? ORDER BY rowid ASC",
     )
       .bind(user)
       .all<{ payload: string; revision: number }>();
