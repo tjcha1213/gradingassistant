@@ -91,6 +91,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
     [filter, setFilter] = useState("all"),
     [query, setQuery] = useState(""),
     [selected, setSelected] = useState(""),
+    [checkedIds, setCheckedIds] = useState<Set<string>>(new Set()),
     [progress, setProgress] = useState({ done: 0, total: 0 }),
     [settings, setSettings] = useState(false),
     [paste, setPaste] = useState(false),
@@ -98,6 +99,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
     [pasteText, setPasteText] = useState(""),
     [exportDrafts, setExportDrafts] = useState(false);
   const [rubricImage, setRubricImage] = useState<{ assignmentId: string; name: string; url: string } | null>(null);
+  useEffect(() => { setCheckedIds(new Set()); }, [a?.id]);
   const studentImages = useRef(new Map<string, { file: File; url: string }>());
   useEffect(() => () => { for (const image of studentImages.current.values()) URL.revokeObjectURL(image.url); }, []);
   const revision = useRef(0),
@@ -416,7 +418,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
     setSelected("");
     setTab("setup");
   }
-  async function gradeBatch(only?: string, regrade = false) {
+  async function gradeBatch(only?: string, regrade = false, scope?: string[]) {
     if (!a || running.current) return;
     try {
       validateRubric(a.criteria);
@@ -428,14 +430,14 @@ export default function Workspace({ displayName }: { displayName: string }) {
       return;
     }
     const queue = a.submissions.filter((s) =>
-      canGradeSubmission(s) && (only ? s.id === only : regrade ? !!s.result : !s.result),
+      (!scope || scope.includes(s.id)) && canGradeSubmission(s) && (only ? s.id === only : regrade ? !!s.result : !s.result),
     );
     if (!queue.length) return;
     const isRegrade = queue.some(s => !!s.result);
     if (isRegrade && !window.confirm(
       only
-        ? "Regrade this submission? A successful regrade replaces its current score, feedback and review edits with a new draft. If regrading fails, the existing grade is kept."
-        : `Regrade all ${queue.length} previously graded submissions in this assignment, including reviewed grades? Successful regrades replace scores, feedback and review edits with new drafts. Filters do not limit this batch. Failed or stopped submissions keep their existing grades.`,
+        ? "Regrade this submission? A successful regrade replaces its current score, feedback and review edits with a new draft. Instructor reference grades are preserved. If regrading fails, the existing grade is kept."
+        : `Regrade ${scope ? "the selected" : "all"} ${queue.length} previously graded submissions${scope ? "" : " in this assignment"}, including reviewed grades? Successful regrades replace scores, feedback and review edits with new drafts. Instructor reference grades are preserved. ${scope ? "Only checked submissions will be processed." : "Filters do not limit this batch."} Failed or stopped submissions keep their existing grades.`,
     )) return;
     running.current = true;
     stop.current = false;
@@ -611,6 +613,22 @@ export default function Workspace({ displayName }: { displayName: string }) {
         .toLowerCase()
         .includes(query.toLowerCase()),
   );
+  const checkedSubmissions = a.submissions.filter(s => checkedIds.has(s.id));
+  const selectedReady = checkedSubmissions.filter(s => !s.result && canGradeSubmission(s)).length;
+  const selectedGraded = checkedSubmissions.filter(s => !!s.result && canGradeSubmission(s)).length;
+  function toggleChecked(id: string, checked: boolean) {
+    setCheckedIds(ids => { const next = new Set(ids); if (checked) next.add(id); else next.delete(id); return next; });
+  }
+  function selectionControls(items: Submission[]) {
+    const count = items.filter(s => checkedIds.has(s.id)).length;
+    return <div className="selection-controls">
+      <label className="checkbox"><input type="checkbox" aria-label="Select all visible submissions" disabled={!!busy || !items.length} checked={!!items.length && count === items.length} ref={input => { if (input) input.indeterminate = count > 0 && count < items.length; }} onChange={e => { const checked = e.target.checked; setCheckedIds(ids => { const next = new Set(ids); for (const s of items) { if (checked) next.add(s.id); else next.delete(s.id); } return next; }); }} /> Select all shown</label>
+      <span>{checkedSubmissions.length} selected{checkedSubmissions.length > count ? ` (${checkedSubmissions.length - count} hidden by filters)` : ""}</span>
+      <button className="secondary" disabled={!!busy || !aiReady || !a?.confirmed || !selectedReady} onClick={() => void gradeBatch(undefined, false, checkedSubmissions.map(s => s.id))}>Grade selected ({selectedReady})</button>
+      <button className="primary" disabled={!!busy || !aiReady || !a?.confirmed || !selectedGraded} onClick={() => void gradeBatch(undefined, true, checkedSubmissions.map(s => s.id))}><RotateCcw size={16} /> Regrade selected ({selectedGraded})</button>
+      <button className="text-button" disabled={!!busy || !checkedSubmissions.length} onClick={() => setCheckedIds(new Set())}>Clear selection</button>
+    </div>;
+  }
   const scoreTotal = active?.result ? total(reviewScores) : 0;
   const addCriterion = () =>
     change((v) => ({
@@ -1404,10 +1422,12 @@ export default function Workspace({ displayName }: { displayName: string }) {
                   {a.submissions.length} submissions
                 </span>
               </div>
+              {selectionControls(a.submissions)}
               {a.submissions.length ? (
                 <div className="upload-list">
                   {a.submissions.map((s) => (
                     <article key={s.id}>
+                      <label className="submission-select"><input type="checkbox" aria-label={`Select file ${s.filename} for ${s.name}`} checked={checkedIds.has(s.id)} disabled={!!busy} onChange={e => toggleChecked(s.id, e.target.checked)} /></label>
                       <span className="file-icon">
                         <FileText size={21} />
                       </span>
@@ -1565,6 +1585,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                   <Download size={16} /> Export CSV
                 </button>
               </section>
+              {selectionControls(visible)}
               <div className="export-note">
                 <label className="checkbox">
                   <input
@@ -1584,6 +1605,8 @@ export default function Workspace({ displayName }: { displayName: string }) {
                   </div>
                   {visible.length ? (
                     visible.map((s) => (
+                      <div className="selectable-student" key={s.id}>
+                      <label className="submission-select"><input type="checkbox" aria-label={`Select submission for ${s.name || s.filename}`} checked={checkedIds.has(s.id)} disabled={!!busy} onChange={e => toggleChecked(s.id, e.target.checked)} /></label>
                       <button
                         className={
                           "student-row " + (selected === s.id ? "active" : "")
@@ -1602,6 +1625,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                         <span className="student-info">
                           <strong>{s.name || s.filename}</strong>
                           <small>{s.studentId || s.filename}</small>
+                          {s.instructorReference && <small>Instructor reference: {s.instructorReference.points}/{s.instructorReference.maxPoints}</small>}
                           <span className={"badge " + s.status}>
                             {statusLabel[s.status]}
                           </span>
@@ -1611,6 +1635,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                           {s.result && <small>/{possible(a.criteria)}</small>}
                         </span>
                       </button>
+                      </div>
                     ))
                   ) : (
                     <div className="empty">
@@ -1646,6 +1671,13 @@ export default function Workspace({ displayName }: { displayName: string }) {
                         </span>
                         {active.result && <button className="secondary" disabled={!!busy || !aiReady || !a.confirmed || !canGradeSubmission(active)} onClick={() => void gradeBatch(active.id)}><RotateCcw size={16} /> Regrade submission</button>}
                       </div>
+                      {active.instructorReference && <section className="panel instructor-reference">
+                        <div className="eyebrow">INSTRUCTOR REFERENCE GRADE</div>
+                        <h3>{active.instructorReference.points} / {active.instructorReference.maxPoints}</h3>
+                        <p className="reference-comment">{active.instructorReference.comment}</p>
+                        <p className="muted">Your assessment is preserved separately from AI proposals and criterion-level review edits. Regrading does not change it.</p>
+                        {active.result && <p>AI proposal for comparison: {Math.round(total(active.result.scores) / possible(a.criteria) * active.instructorReference.maxPoints * 100) / 100} / {active.instructorReference.maxPoints}.</p>}
+                      </section>}
                       {active.error && (
                         <div className="alert error">
                           <AlertCircle size={18} />

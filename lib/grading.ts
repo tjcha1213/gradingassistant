@@ -26,6 +26,12 @@ export const submissionSchema = z.object({
   studentId: z.string().max(100),
   filename: z.string().max(250),
   material: materialRefSchema.optional(),
+  instructorReference: z.object({
+    points: z.number().nonnegative(),
+    maxPoints: z.number().positive().max(10000),
+    comment: z.string().max(12000),
+    recordedAt: z.string(),
+  }).refine(v => v.points <= v.maxPoints, "Instructor reference exceeds its maximum.").optional(),
   sourceKind: z.literal("screenshot").optional(),
   extractionReviewed: z.boolean().optional(),
   extractionWarnings: z.array(z.string().max(500)).max(10).optional(),
@@ -142,6 +148,9 @@ export function exportCSV(a: Assignment, includeDrafts = false) {
     "Percent",
     ...a.criteria.map((c) => c.name + " / " + c.maxPoints),
     "Feedback",
+    "Instructor reference score",
+    "Instructor reference possible",
+    "Instructor reference comment",
   ];
   const rows = a.submissions
     .filter((s) => s.result && (includeDrafts || s.status === "reviewed"))
@@ -160,6 +169,9 @@ export function exportCSV(a: Assignment, includeDrafts = false) {
           (c) => scores.find((s) => s.criterionId === c.id)!.points,
         ),
         s.feedback ?? s.result!.summary,
+        s.instructorReference?.points ?? "",
+        s.instructorReference?.maxPoints ?? "",
+        s.instructorReference?.comment ?? "",
       ];
     });
   return (

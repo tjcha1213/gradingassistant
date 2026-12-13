@@ -1993,3 +1993,11 @@ label,
 .material-images { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
 .material-images img { width: 100%; max-height: 300px; object-fit: contain; }
 .source-coverage { border: 1px solid #ccd8d1; padding: 16px; border-radius: 10px; margin: 16px 0; }
+
+.selection-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 14px 0; }
+.selectable-student { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); }
+.selectable-student .student-row { flex: 1; min-width: 0; border-bottom: 0; }
+.submission-select, .upload-list .submission-select { display: flex; align-items: center; justify-content: center; width: 32px; min-width: 32px; flex: 0 0 32px; padding: 8px 0; }
+.submission-select input, .upload-list .submission-select input { width: 18px; height: 18px; margin: 0; accent-color: var(--green); }
+.instructor-reference { border-left: 4px solid #176448; }
+.reference-comment { white-space: pre-wrap; line-height: 1.6; }

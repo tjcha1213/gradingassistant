@@ -192,3 +192,12 @@ test("rendered PDF pages are explicit vision inputs instead of relying on native
   assert(!parts.some(p => p.type === "input_file"));
   assert(parts.some(p => p.type === "input_text" && p.text.includes("Page 1")));
 });
+
+test("instructor reference grades validate independently and export without changing AI criterion scores", () => {
+  const base = { id: "test", title: "Test", course: "", instructions: "", rubricSource: "", exemplar: "", confirmed: true, criteria, sample: false, updatedAt: new Date().toISOString(), submissions: [{ id: "student", name: "Student", studentId: "", filename: "work.txt", text: "Student work for testing", status: "proposed", result: { scores: criteria.map(c => ({ criterionId: c.id, points: 0, feedback: "Draft", evidence: "" })), summary: "Draft", flags: [], model: "test", gradedAt: new Date().toISOString() }, instructorReference: { points: 4.5, maxPoints: 5, comment: "Add a source note.", recordedAt: new Date().toISOString() } }] };
+  const parsed = assignmentSchema.parse(base); validateAssignment(parsed);
+  assert.equal(total(parsed.submissions[0].result.scores),0);
+  assert(exportCSV(parsed,true).includes('"4.5","5","Add a source note."'));
+  base.submissions[0].instructorReference.points = 6;
+  assert.equal(assignmentSchema.safeParse(base).success,false);
+});

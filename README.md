@@ -68,3 +68,9 @@ Screenshot transcription is optional when an original image is stored: instructo
 ### Regrading
 
 Use **Regrade** on a submission row or **Regrade submission** in individual review. **Regrade all** processes all eligible previously graded submissions in the assignment, including reviewed records, regardless of the current search or filter. Confirmation explains replacement of scores, feedback and review edits. Successful results become new drafts requiring review; failed, cancelled or unprocessed submissions retain their prior grades. Regrading uses the current confirmed rubric, examples and saved source material. Use source refresh controls first when linked pages have changed.
+
+### Selection and instructor references
+
+Each file and submission row has a shared selection checkbox. **Select all shown** follows the current review filter; hidden selections remain counted explicitly. **Grade selected** processes eligible ungraded selections; **Regrade selected** processes eligible graded selections only. Clear selection resets the batch choice; switching assignments clears selection.
+
+Instructor reference grades store an overall score, its scale and the instructor's original comments separately from AI proposals and criterion-level review edits. They remain intact through regrading, display beside the AI proposal for comparison, and appear in separate CSV columns. They do not invent per-criterion point allocations or silently replace AI scores. Student-specific reference data belongs in the private workspace, never in repository fixtures or application source.
