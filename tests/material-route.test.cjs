@@ -12,7 +12,7 @@ const load = Module._load;
 Module._load = function(name, ...args) {
   if (name === '../../../lib/server') return server;
   if (name === '../../../lib/material-server') return { loadMaterial: async (owner, id) => { assert.equal(owner, 'owner-a'); return { name: `material-${ids.indexOf(id)}.png`, kind: 'image', original: 'data:image/png;base64,AAAA', text: 'Visible source text', images: [], warnings: [], links: [] }; } };
-  if (name === '../../../lib/linked-sources') return { readLinks: async () => ({ text: 'Retrieved public source content', sources: [{ label: 'Linked work', status: 'partial', detail: 'Text only', url: 'https://example.com/' }] }) };
+  if (name === '../../../lib/linked-sources') return { readTextLinks: async text => ({ text: text.includes('https://') ? 'Verified linked source content' : '', sources: [], checkedAt: new Date().toISOString() }), readLinks: async () => ({ text: 'Retrieved public source content', sources: [{ label: 'Linked work', status: 'partial', detail: 'Text only', url: 'https://example.com/' }] }) };
   return load.call(this, name, ...args);
 };
 const { POST } = require('../app/api/ai/route.ts');
@@ -79,4 +79,38 @@ test('perfect-score references include original visuals and links, and exclude s
   assert.equal(response.status, 200);
   const result = await response.json();
   assert(result.sources.some(s => s.label === 'PERFECT-SCORE EXAMPLE: Excellent work' && s.status === 'included'));
+});
+
+
+test('legacy text-only visual assignments are blocked instead of graded near zero without visual access', async () => {
+  const data = await request().json();
+  delete data.materialId; delete data.rubricMaterialId; delete data.exemplarMaterialId;
+  data.text = 'See my charts at https://example.com/student-work';
+  global.fetch = async () => { throw new Error('Grading must not run without visual evidence'); };
+  const response = await POST(new Request('https://grading.example/api/ai', { method: 'POST', body: JSON.stringify(data) }));
+  assert.equal(response.status, 422); assert((await response.json()).error.includes('No grade saved'));
+});
+
+test('legacy text links retrieve Datawrapper chart images and supply actual pixels for grading', async () => {
+  const data = await request().json();
+  delete data.materialId; delete data.rubricMaterialId; delete data.exemplarMaterialId;
+  data.calibrationMode = 'off'; data.text = 'My visual analysis: https://datawrapper.dwcdn.net/Ab123/2/';
+  let chartFetched = false;
+  global.fetch = async (url, options) => {
+    if (url === 'https://datawrapper.dwcdn.net/Ab123/full.png') { chartFetched = true; assert.equal(options.redirect, 'error'); return new Response(Uint8Array.from([137,80,78,71,13,10,26,10]), { headers: { 'content-type': 'image/png' } }); }
+    assert(chartFetched); const payload = JSON.parse(options.body);
+    assert(payload.input[0].content.some(p => p.type === 'input_image' && p.image_url.startsWith('data:image/png;base64,')));
+    assert(payload.input[0].content.some(p => p.text?.includes('Verified linked source content')));
+    return Response.json({ status: 'completed', output: [{ content: [{ type: 'output_text', text: JSON.stringify({ assessable: true, scores: [{ criterionId: 'a', points: 8, feedback: 'Visible axes assessed.', evidence: '' }], summary: 'Chart visually assessed.', flags: [] }) }] }] });
+  };
+  const response = await POST(new Request('https://grading.example/api/ai', { method: 'POST', body: JSON.stringify(data) }));
+  assert.equal(response.status, 200); const result = await response.json(); assert(result.sources.some(source => source.label.includes('chart visual') && source.status === 'included'));
+});
+
+test('a missing linked chart blocks text-only visual grading without replacing the prior score', async () => {
+  const data = await request().json(); delete data.materialId; delete data.rubricMaterialId; delete data.exemplarMaterialId;
+  data.text = 'Chart: https://datawrapper.dwcdn.net/Ab123/2/';
+  global.fetch = async url => { assert.equal(url, 'https://datawrapper.dwcdn.net/Ab123/full.png'); return new Response('Missing', { status: 404 }); };
+  const response = await POST(new Request('https://grading.example/api/ai', { method: 'POST', body: JSON.stringify(data) }));
+  assert.equal(response.status, 422); assert.equal((await response.json()).scores, undefined);
 });
