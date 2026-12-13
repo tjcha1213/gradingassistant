@@ -631,9 +631,10 @@ export default function Workspace({ displayName }: { displayName: string }) {
     return <div className="selection-controls">
       <label className="checkbox"><input type="checkbox" aria-label="Select all visible submissions" disabled={!!busy || !items.length} checked={!!items.length && count === items.length} ref={input => { if (input) input.indeterminate = count > 0 && count < items.length; }} onChange={e => { const checked = e.target.checked; setCheckedIds(ids => { const next = new Set(ids); for (const s of items) { if (checked) next.add(s.id); else next.delete(s.id); } return next; }); }} /> Select all shown</label>
       <span>{checkedSubmissions.length} selected{checkedSubmissions.length > count ? ` (${checkedSubmissions.length - count} hidden by filters)` : ""}</span>
+      <span className="muted">{selectedReady} ready to grade · {selectedGraded} ready to regrade</span>
       {checkedSubmissions.length > selectedReady + selectedGraded && <span className="muted">{checkedSubmissions.length - selectedReady - selectedGraded} need readable content or screenshot review first</span>}
-      <button className="secondary" disabled={!!busy || !aiReady || !a?.confirmed || !selectedReady} onClick={() => void gradeBatch(undefined, false, checkedSubmissions.map(s => s.id))}>Grade selected ({selectedReady})</button>
-      <button className="primary" disabled={!!busy || !aiReady || !a?.confirmed || !selectedGraded} onClick={() => void gradeBatch(undefined, true, checkedSubmissions.map(s => s.id))}><RotateCcw size={16} /> Regrade selected ({selectedGraded})</button>
+      <button className="secondary" disabled={!!busy || !aiReady || !a?.confirmed || !selectedReady} onClick={() => void gradeBatch(undefined, false, checkedSubmissions.map(s => s.id))}>Grade selected ({checkedSubmissions.length})</button>
+      <button className="primary" disabled={!!busy || !aiReady || !a?.confirmed || !selectedGraded} onClick={() => void gradeBatch(undefined, true, checkedSubmissions.map(s => s.id))}><RotateCcw size={16} /> Regrade selected ({checkedSubmissions.length})</button>
       <button className="text-button" disabled={!!busy || !checkedSubmissions.length} onClick={() => setCheckedIds(new Set())}>Clear selection</button>
     </div>;
   }
@@ -1557,9 +1558,9 @@ export default function Workspace({ displayName }: { displayName: string }) {
                   disabled={!!busy || !aiReady || !a.confirmed || !selectedReady}
                   onClick={() => gradeBatch(undefined, false, checkedSubmissions.map(s => s.id))}
                 >
-                  <Sparkles size={18} /> Grade selected ({selectedReady})
+                  <Sparkles size={18} /> Grade selected ({checkedSubmissions.length})
                 </button>
-                <button className="secondary" disabled={!!busy || !aiReady || !a.confirmed || !selectedGraded} onClick={() => void gradeBatch(undefined, true, checkedSubmissions.map(s => s.id))}><RotateCcw size={16} /> Regrade selected ({selectedGraded})</button>
+                <button className="secondary" disabled={!!busy || !aiReady || !a.confirmed || !selectedGraded} onClick={() => void gradeBatch(undefined, true, checkedSubmissions.map(s => s.id))}><RotateCcw size={16} /> Regrade selected ({checkedSubmissions.length})</button>
               </div>
             </section>
           )}

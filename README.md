@@ -67,7 +67,7 @@ Screenshot transcription is optional when an original image is stored: instructo
 
 ### Regrading
 
-Use **Regrade** on a submission row or **Regrade submission** in individual review. **Regrade selected** processes only eligible checked submissions, including reviewed records. Use **Select all shown** to select the current list. All batch button counts, including the file-list footer, track the eligible checked files; no selection disables batch grading. Confirmation explains replacement of scores, feedback and review edits. Successful results become new drafts requiring review; failed, cancelled or unprocessed submissions retain their prior grades. Regrading uses the current confirmed rubric, examples and saved source material. Use source refresh controls first when linked pages have changed.
+Use **Regrade** on a submission row or **Regrade submission** in individual review. **Regrade selected** processes only eligible checked submissions, including reviewed records. Use **Select all shown** to select the current list. Both batch button counts, including the file-list footer, show the total number of checked files, regardless of grading status. Separate readiness counts explain which selected files each action can process; no selection disables batch grading. Confirmation explains replacement of scores, feedback and review edits. Successful results become new drafts requiring review; failed, cancelled or unprocessed submissions retain their prior grades. Regrading uses the current confirmed rubric, examples and saved source material. Use source refresh controls first when linked pages have changed.
 
 ### Selection and instructor references
 
