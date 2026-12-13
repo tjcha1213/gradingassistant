@@ -47,6 +47,7 @@ import { ACCEPT, extractFile } from "../lib/files";
 import { IMAGE_ACCEPT, rubricImageText } from "../lib/rubric-image";
 import { prepareMaterial, dataUrl } from "../lib/material-files";
 import { MATERIAL_ACCEPT, type MaterialRef } from "../lib/materials";
+import EditableAssignmentName from "./editable-assignment-name";
 import LeniencyControl from "./leniency-control";
 import LatestGrade from "./latest-grade";
 import PerfectExamples from "./perfect-examples";
@@ -570,6 +571,25 @@ export default function Workspace({ displayName }: { displayName: string }) {
     modifySubmission(s.id, (v) => ({ ...v, result, status: "proposed" }));
     selectSubmission(s.id);
   }
+  async function renameAssignment(id: string, title: string) {
+    const stored = saved.find(row => row.assignment.id === id);
+    const current = a?.id === id;
+    const base = stored?.assignment ?? (current ? a : null);
+    if (!base) throw new Error("Assignment no longer exists. Reload the workspace.");
+    setBusy("Renaming"); setError("");
+    try {
+      const next = { ...base, title };
+      const data = await post<{ revision: number; updatedAt: string }>("/api/workspace", { assignment: next, revision: stored?.revision ?? 0 });
+      const updated = { ...next, updatedAt: data.updatedAt };
+      setSaved(rows => [{ assignment: updated, revision: data.revision }, ...rows.filter(row => row.assignment.id !== id)]);
+      if (current) {
+        setA(value => value?.id === id ? { ...value, title, updatedAt: data.updatedAt } : value);
+        revision.current = data.revision;
+        if (!stored) setDirty(false);
+      }
+      setNotice(`Renamed assignment to “${title}”.`);
+    } finally { setBusy(""); }
+  }
   function editAssignment(item?: SavedAssignment) {
     if (item && item.assignment.id !== a?.id) openAssignment(item);
     else setTab("setup");
@@ -766,9 +786,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                 YOUR GRADING, WITH A SECOND SET OF EYES
               </div>
               <h1>
-                {a.title === "Untitled assignment"
-                  ? "Assignment workspace"
-                  : a.title}
+                <EditableAssignmentName key={a.id} title={a.title} disabled={!!busy} onSave={title => renameAssignment(a.id, title)} />
               </h1>
               <p>
                 One standard for every submission. Your judgment on every grade.
@@ -804,7 +822,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
               {[{ assignment: a, revision: revision.current }, ...saved.filter(row => row.assignment.id !== a.id)].map(item => {
                 const current = item.assignment.id === a.id;
                 return <article className={"assignment-card " + (current ? "current" : "")} key={item.assignment.id}>
-                  <h3>{item.assignment.title || "Untitled assignment"}</h3>
+                  <h3><EditableAssignmentName title={item.assignment.title} disabled={!!busy} onSave={title => renameAssignment(item.assignment.id, title)} /></h3>
                   <p>{item.assignment.course || "No course / section"}</p>
                   <p>{item.assignment.submissions.length} submissions · {item.assignment.criteria.length} criteria</p>
                   <small>{current ? (dirty ? "Current assignment · Unsaved changes" : "Current assignment") : "Saved assignment"}</small>

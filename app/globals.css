@@ -2030,3 +2030,11 @@ label,
 .assignment-card h3, .assignment-card p { margin: 0 0 8px; overflow-wrap: anywhere; }
 .assignment-card small { font-size: .875rem; }
 .assignment-card-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+
+.assignment-name-button { display: inline-flex; align-items: baseline; gap: 10px; max-width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; font-weight: inherit; text-align: left; white-space: normal; overflow-wrap: anywhere; box-shadow: none; }
+.assignment-name-button svg { flex-shrink: 0; color: #176448; }
+.assignment-name-button:hover { background: transparent; color: #176448; text-decoration: underline; text-underline-offset: 5px; }
+.assignment-name-button:focus-visible { outline: 2px solid #176448; outline-offset: 5px; }
+.inline-assignment-editor { display: block; width: 100%; }
+.inline-assignment-editor input { width: 100%; font-size: inherit; font-weight: inherit; min-width: 0; }
+.inline-assignment-editor small { display: block; font-size: .875rem; font-weight: 400; line-height: 1.5; margin-top: 6px; }
