@@ -119,9 +119,9 @@ test('grading applies requested leniency and returns the exact setting with the 
   const data = await request().json(); data.leniency = { enabled: true, level: 83 }; data.calibrationMode = 'off';
   global.fetch = async (url, options) => {
     const payload = JSON.parse(options.body);
-    assert(payload.instructions.includes('GRADING LENIENCY: 83/100')); assert(payload.instructions.includes('fixed deductions and scoring levels remain authoritative'));
+    assert(payload.instructions.includes('GRADING LENIENCY: 80/100')); assert(payload.instructions.includes('fixed deductions and scoring levels remain authoritative'));
     return Response.json({ status: 'completed', output: [{ content: [{ type: 'output_text', text: JSON.stringify({ assessable: true, scores: [{ criterionId: 'a', points: 9, feedback: 'Minor issues receive proportional deductions.', evidence: '' }], summary: 'Strong work.', flags: [] }) }] }] });
   };
   const response = await POST(new Request('https://grading.example/api/ai', { method: 'POST', body: JSON.stringify(data) }));
-  assert.equal(response.status, 200); assert.deepEqual((await response.json()).leniency, data.leniency);
+  assert.equal(response.status, 200); assert.deepEqual((await response.json()).leniency, { enabled: true, level: 80 });
 });

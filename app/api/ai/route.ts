@@ -1,4 +1,4 @@
-import { defaultLeniency, leniencySchema, leniencyInstructions } from "../../../lib/leniency";
+import { defaultLeniency, leniencySchema, leniencyInstructions, leniencyStep } from "../../../lib/leniency";
 import { z } from "zod";
 import {
   assignmentSchema,
@@ -95,6 +95,7 @@ export async function POST(request: Request) {
         "Live AI grading is not connected yet. You can set up the rubric and submissions, or review the example assignment.",
       );
     const input = inputSchema.parse(await body(request, 700000));
+    if (input.action === "grade" && input.leniency) input.leniency.level = leniencyStep(input.leniency.level) * 10;
     if (
       input.action === "rubric" &&
       !input.source.trim() &&

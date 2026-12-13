@@ -2038,3 +2038,10 @@ label,
 .inline-assignment-editor { display: block; width: 100%; }
 .inline-assignment-editor input { width: 100%; font-size: inherit; font-weight: inherit; min-width: 0; }
 .inline-assignment-editor small { display: block; font-size: .875rem; font-weight: 400; line-height: 1.5; margin-top: 6px; }
+
+.leniency-ticks { display: flex; justify-content: space-between; gap: 2px; margin: 0 0 10px; }
+.leniency-ticks button { position: relative; min-width: 24px; min-height: 36px; padding: 4px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: #42574b; font-size: .875rem; }
+.leniency-ticks button::before { content: ""; position: absolute; top: -5px; left: 50%; height: 5px; border-left: 1px solid #789487; }
+.leniency-ticks button.selected { color: #fff; background: #176448; border-color: #176448; font-weight: 700; }
+.leniency-ticks button:focus-visible { outline: 2px solid #176448; outline-offset: 2px; }
+.leniency-ticks button:disabled { opacity: .45; }

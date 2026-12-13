@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { leniencySchema, leniencyInstructions, leniencyLabel } from '../lib/leniency.ts';
+import { leniencySchema, leniencyInstructions, leniencyLabel, leniencyLevels, leniencyStep } from '../lib/leniency.ts';
 import { assignmentSchema, newAssignment, applyGradingResult } from '../lib/grading.ts';
 test('leniency is opt-in, bounded and anchored to explicit rubric rules', () => {
   assert.equal(leniencyInstructions(), '');
@@ -19,4 +19,15 @@ test('assignment setting and each grading run retain their own leniency value', 
   const s = { id: 's', name: 'Student', studentId: '', filename: 'work.txt', text: 'Student work', status: 'proposed', result };
   const next = applyGradingResult(s, { ...result, leniency: a.leniency }, criteria);
   assert.equal(next.result.leniency.level, 75); assert.equal(next.gradeHistory[0].leniency.level, 25);
+});
+
+test('ten distinct levels map the slider to grading descriptions and preserve the balanced midpoint', () => {
+  assert.equal(leniencyLevels.length, 10);
+  assert.equal(new Set(leniencyLevels.map(level => level.description)).size, 10);
+  for (let step = 1; step <= 10; step++) {
+    assert.equal(leniencyStep(step * 10), step);
+    assert(leniencyInstructions({ enabled: true, level: step * 10 }).includes(`level ${step} of 10`));
+  }
+  assert.equal(leniencyLabel(50), 'Balanced');
+  assert.equal(leniencyStep(83), 8); assert.equal(leniencyStep(0), 1);
 });
