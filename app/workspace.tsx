@@ -570,34 +570,31 @@ export default function Workspace({ displayName }: { displayName: string }) {
     modifySubmission(s.id, (v) => ({ ...v, result, status: "proposed" }));
     selectSubmission(s.id);
   }
-  async function deleteAssignment() {
-    if (
-      !a ||
-      !window.confirm(
-        `Delete “${a.title}” and its submissions? Export a backup first if you need a copy.`,
-      )
-    )
-      return;
-    setBusy("Deleting");
+  function editAssignment(item?: SavedAssignment) {
+    if (item && item.assignment.id !== a?.id) openAssignment(item);
+    else setTab("setup");
+    setTimeout(() => document.getElementById("assignment-title")?.focus(), 0);
+  }
+  async function deleteAssignment(item?: SavedAssignment) {
+    const target = item?.assignment ?? a;
+    if (!target || !window.confirm(`Permanently delete “${target.title}”, including its rubric, examples, ${target.submissions.length} submissions, uploaded files and grades? This cannot be undone.`)) return;
+    setBusy("Deleting"); setError("");
     try {
-      if (revision.current)
-        await api("/api/workspace", {
-          method: "DELETE",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: a.id }),
-        });
-      setSaved((v) => v.filter((s) => s.assignment.id !== a.id));
-      setA(newAssignment());
-      revision.current = 0;
-      setDirty(true);
-      setSelected("");
-      setTab("setup");
+      await api("/api/workspace", {
+        method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: target.id }),
+      });
+      const remaining = saved.filter(row => row.assignment.id !== target.id);
+      setSaved(remaining);
+      if (a?.id === target.id) {
+        const next = remaining[0];
+        setA(next?.assignment ?? newAssignment());
+        revision.current = next?.revision ?? 0;
+        setDirty(!next); setReviewDirty(false); setSelected(""); setTab("setup"); setFilter("all"); setQuery("");
+      }
       setSettings(false);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy("");
-    }
+      setNotice(`Deleted “${target.title}”. Other assignments are unchanged.`);
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(""); }
   }
   if (loading)
     return (
@@ -797,6 +794,28 @@ export default function Workspace({ displayName }: { displayName: string }) {
               illustrative scores.
             </div>
           )}
+          <details className="panel assignment-manager" open>
+            <summary>Manage assignments · {saved.length} saved</summary>
+            <div className="assignment-manager-heading">
+              <p>Create separate assignments with their own rubric, examples, submissions and grading settings.</p>
+              <button className="secondary" disabled={!!busy} onClick={() => openAssignment()}><Plus size={16} /> Create assignment</button>
+            </div>
+            <div className="assignment-cards">
+              {[{ assignment: a, revision: revision.current }, ...saved.filter(row => row.assignment.id !== a.id)].map(item => {
+                const current = item.assignment.id === a.id;
+                return <article className={"assignment-card " + (current ? "current" : "")} key={item.assignment.id}>
+                  <h3>{item.assignment.title || "Untitled assignment"}</h3>
+                  <p>{item.assignment.course || "No course / section"}</p>
+                  <p>{item.assignment.submissions.length} submissions · {item.assignment.criteria.length} criteria</p>
+                  <small>{current ? (dirty ? "Current assignment · Unsaved changes" : "Current assignment") : "Saved assignment"}</small>
+                  <div className="assignment-card-actions">
+                    <button className="secondary" disabled={!!busy} aria-label={`Edit assignment ${item.assignment.title}`} onClick={() => editAssignment(item)}><PencilLine size={15} /> Edit</button>
+                    <button className="secondary danger" disabled={!!busy} aria-label={`Delete assignment ${item.assignment.title}`} onClick={() => void deleteAssignment(item)}><Trash2 size={15} /> Delete</button>
+                  </div>
+                </article>;
+              })}
+            </div>
+          </details>
           <label className="mobile-assignment-picker">
             Assignment
             <select
@@ -935,11 +954,12 @@ export default function Workspace({ displayName }: { displayName: string }) {
                       <p>Give the grading standard its context.</p>
                     </div>
                   </div>
-                  <fieldset disabled={!!busy || a.confirmed}>
+                  <fieldset disabled={!!busy}>
                     <div className="two-fields">
                       <label>
                         Assignment title
                         <input
+                          id="assignment-title"
                           maxLength={200}
                           value={a.title}
                           onChange={(e) =>
@@ -962,6 +982,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                     <label>
                       Assignment instructions
                       <textarea
+                        disabled={a.confirmed}
                         rows={4}
                         maxLength={16000}
                         placeholder="What were students asked to do? Include the prompt, requirements, and relevant context."
@@ -975,6 +996,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                       />
                     </label>
                   </fieldset>
+                  {a.confirmed && <p>Title and course can be edited anytime. To change instructions or scoring criteria, <button className="text-button" disabled={!!busy} onClick={reviseRubric}>Revise rubric</button>.</p>}
                 </section>
                 <section className="panel">
                   <div className="section-heading">
@@ -2059,7 +2081,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
               <button
                 className="secondary danger"
                 disabled={!!busy}
-                onClick={deleteAssignment}
+                onClick={() => void deleteAssignment()}
               >
                 <Trash2 size={16} /> Delete assignment
               </button>

@@ -2019,3 +2019,14 @@ label,
 .leniency-control input[type="range"]:focus-visible { outline: 3px solid #176448; outline-offset: 4px; }
 .leniency-scale { display: flex; justify-content: space-between; gap: 8px; font-size: .875rem; }
 .leniency-control p { font-size: .9rem; line-height: 1.5; }
+
+.assignment-manager { margin-bottom: 20px; }
+.assignment-manager > summary { cursor: pointer; font-size: 1.1rem; font-weight: 700; }
+.assignment-manager-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: 14px 0; }
+.assignment-manager-heading p { flex: 1; min-width: 200px; }
+.assignment-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 12px; max-height: 370px; overflow: auto; padding: 3px; }
+.assignment-card { border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
+.assignment-card.current { border: 2px solid #176448; background: #eef8f2; }
+.assignment-card h3, .assignment-card p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.assignment-card small { font-size: .875rem; }
+.assignment-card-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
