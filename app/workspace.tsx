@@ -607,9 +607,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
       </div>
     );
   const reviewed = a.submissions.filter((s) => s.status === "reviewed").length,
-    proposed = a.submissions.filter((s) => s.status === "proposed").length,
-    pending = a.submissions.filter((s) => !s.result && canGradeSubmission(s)).length,
-    regradable = a.submissions.filter(s => !!s.result && canGradeSubmission(s)).length;
+    proposed = a.submissions.filter((s) => s.status === "proposed").length;
   const visible = a.submissions.filter(
     (s) =>
       (filter === "all" || s.status === filter) &&
@@ -628,6 +626,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
     return <div className="selection-controls">
       <label className="checkbox"><input type="checkbox" aria-label="Select all visible submissions" disabled={!!busy || !items.length} checked={!!items.length && count === items.length} ref={input => { if (input) input.indeterminate = count > 0 && count < items.length; }} onChange={e => { const checked = e.target.checked; setCheckedIds(ids => { const next = new Set(ids); for (const s of items) { if (checked) next.add(s.id); else next.delete(s.id); } return next; }); }} /> Select all shown</label>
       <span>{checkedSubmissions.length} selected{checkedSubmissions.length > count ? ` (${checkedSubmissions.length - count} hidden by filters)` : ""}</span>
+      {checkedSubmissions.length > selectedReady + selectedGraded && <span className="muted">{checkedSubmissions.length - selectedReady - selectedGraded} need readable content or screenshot review first</span>}
       <button className="secondary" disabled={!!busy || !aiReady || !a?.confirmed || !selectedReady} onClick={() => void gradeBatch(undefined, false, checkedSubmissions.map(s => s.id))}>Grade selected ({selectedReady})</button>
       <button className="primary" disabled={!!busy || !aiReady || !a?.confirmed || !selectedGraded} onClick={() => void gradeBatch(undefined, true, checkedSubmissions.map(s => s.id))}><RotateCcw size={16} /> Regrade selected ({selectedGraded})</button>
       <button className="text-button" disabled={!!busy || !checkedSubmissions.length} onClick={() => setCheckedIds(new Set())}>Clear selection</button>
@@ -1539,19 +1538,19 @@ export default function Workspace({ displayName }: { displayName: string }) {
               )}
               <div className="panel-footer">
                 <div>
-                  <strong>{pending} submissions ready for grading</strong>
+                  <strong>{checkedSubmissions.length} selected · {selectedReady} ready to grade · {selectedGraded} ready to regrade</strong>
                   <p className="muted">
-                    AI suggestions are drafts until you review them.
+                    Tick files above to choose the batch. Only eligible checked files are processed; unchecked files stay unchanged.
                   </p>
                 </div>
                 <button
                   className="primary"
-                  disabled={!!busy || !aiReady || !a.confirmed || !pending}
-                  onClick={() => gradeBatch()}
+                  disabled={!!busy || !aiReady || !a.confirmed || !selectedReady}
+                  onClick={() => gradeBatch(undefined, false, checkedSubmissions.map(s => s.id))}
                 >
-                  <Sparkles size={18} /> Grade {pending || ""} submissions
+                  <Sparkles size={18} /> Grade selected ({selectedReady})
                 </button>
-                <button className="secondary" disabled={!!busy || !aiReady || !a.confirmed || !regradable} title="Regrade every previously graded submission in this assignment, including reviewed grades" onClick={() => void gradeBatch(undefined, true)}><RotateCcw size={16} /> Regrade all ({regradable})</button>
+                <button className="secondary" disabled={!!busy || !aiReady || !a.confirmed || !selectedGraded} onClick={() => void gradeBatch(undefined, true, checkedSubmissions.map(s => s.id))}><RotateCcw size={16} /> Regrade selected ({selectedGraded})</button>
               </div>
             </section>
           )}
@@ -1579,14 +1578,6 @@ export default function Workspace({ displayName }: { displayName: string }) {
                     </option>
                   ))}
                 </select>
-                <button
-                  className="secondary"
-                  disabled={!!busy || !aiReady || !a.confirmed || !pending}
-                  onClick={() => gradeBatch()}
-                >
-                  <Sparkles size={16} /> Grade remaining ({pending})
-                </button>
-                <button className="secondary" disabled={!!busy || !aiReady || !a.confirmed || !regradable} title="Regrade every previously graded submission in this assignment, including reviewed grades" onClick={() => void gradeBatch(undefined, true)}><RotateCcw size={16} /> Regrade all ({regradable})</button>
                 <button
                   className="primary"
                   disabled={
