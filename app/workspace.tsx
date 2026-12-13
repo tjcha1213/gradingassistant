@@ -47,6 +47,7 @@ import { ACCEPT, extractFile } from "../lib/files";
 import { IMAGE_ACCEPT, rubricImageText } from "../lib/rubric-image";
 import { prepareMaterial, dataUrl } from "../lib/material-files";
 import { MATERIAL_ACCEPT, type MaterialRef } from "../lib/materials";
+import LeniencyControl from "./leniency-control";
 import LatestGrade from "./latest-grade";
 import PerfectExamples from "./perfect-examples";
 import MaterialPreview from "./material-preview";
@@ -469,6 +470,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
             {
               action: "grade",
               submissionId: item.id,
+              leniency: current.leniency,
               calibrationMode: current.calibrationMode ?? "automatic",
               calibrationSourceId: current.calibrationSourceId,
               excludedCalibrationIds: current.excludedCalibrationIds,
@@ -1229,6 +1231,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                   <p>Remove the uploaded or pasted general example from this assignment.</p>
                   <button disabled={!!busy} onClick={() => change(v => ({ ...v, exemplar: "", exemplarMaterial: undefined }))}>Remove general example</button>
                 </section>}
+                <LeniencyControl value={a.leniency} disabled={!!busy} onChange={leniency => change(v => ({ ...v, leniency }))} />
                 <PerfectExamples key={a.id} assignment={a} busy={!!busy} aiReady={aiReady} onChange={examples => change(v => v.id === a.id ? { ...v, perfectExamples: examples } : v)} />
                 <section className="panel instructor-reference">
                   <h3>Grade like your instructor</h3>
@@ -1626,6 +1629,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                   <Download size={16} /> Export CSV
                 </button>
               </section>
+              <LeniencyControl value={a.leniency} disabled={!!busy} onChange={leniency => change(v => ({ ...v, leniency }))} />
               {selectionControls(visible)}
               <div className="export-note">
                 <label className="checkbox">

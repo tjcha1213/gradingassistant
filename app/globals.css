@@ -2011,3 +2011,11 @@ label,
 .latest-grade.compact { padding: 12px; }
 .latest-grade.compact .latest-grade-total { font-size: 1.8rem; }
 .latest-grade li { margin: 8px 0; }
+
+.leniency-control { margin-bottom: 18px; }
+.leniency-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.leniency-control input[type="range"] { display: block; width: 100%; min-height: 44px; padding: 0; margin: 12px 0 0; cursor: pointer; accent-color: #176448; }
+.leniency-control input[type="range"]:disabled { cursor: default; opacity: .5; }
+.leniency-control input[type="range"]:focus-visible { outline: 3px solid #176448; outline-offset: 4px; }
+.leniency-scale { display: flex; justify-content: space-between; gap: 8px; font-size: .875rem; }
+.leniency-control p { font-size: .9rem; line-height: 1.5; }
