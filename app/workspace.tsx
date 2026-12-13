@@ -47,6 +47,7 @@ import { IMAGE_ACCEPT, rubricImageText } from "../lib/rubric-image";
 import { prepareMaterial, dataUrl } from "../lib/material-files";
 import { MATERIAL_ACCEPT, type MaterialRef } from "../lib/materials";
 import MaterialPreview from "./material-preview";
+import { calibrationExamples } from "../lib/calibration";
 import { sampleAssignment } from "../lib/sample";
 type Tab = "setup" | "submissions" | "review";
 type WorkspacePayload = { assignments: SavedAssignment[]; aiReady: boolean };
@@ -458,6 +459,9 @@ export default function Workspace({ displayName }: { displayName: string }) {
             "/api/ai",
             {
               action: "grade",
+              submissionId: item.id,
+              calibrationMode: current.calibrationMode ?? "automatic",
+              calibrationSourceId: current.calibrationSourceId,
               instructions: current.instructions,
               criteria: current.criteria,
               exemplar: current.exemplar,
@@ -629,6 +633,10 @@ export default function Workspace({ displayName }: { displayName: string }) {
       <button className="text-button" disabled={!!busy || !checkedSubmissions.length} onClick={() => setCheckedIds(new Set())}>Clear selection</button>
     </div>;
   }
+  const calibrationAssignments = [a, ...saved.map(r => r.assignment).filter(item => item.id !== a.id)];
+  const matchingCalibration = a.calibrationMode === "off" ? [] : calibrationExamples(calibrationAssignments, a.criteria, undefined, a.calibrationSourceId);
+  const referenceAssignments = calibrationAssignments.filter(item => item.submissions.some(s => s.instructorReference));
+  const chosenCalibration = referenceAssignments.find(item => item.id === a.calibrationSourceId);
   const scoreTotal = active?.result ? total(reviewScores) : 0;
   const addCriterion = () =>
     change((v) => ({
@@ -1209,6 +1217,21 @@ export default function Workspace({ displayName }: { displayName: string }) {
                     )}
                   </div>
                 </section>
+                <section className="panel instructor-reference">
+                  <h3>Grade like your instructor</h3>
+                  <p>Use your past scores and comments to calibrate partial credit and feedback on the same rubric. Only instructor reference grades are used; AI proposals are never treated as instructor examples.</p>
+                  <label className="small-label">Instructor calibration
+                    <select aria-label="Instructor calibration" disabled={!!busy} value={a.calibrationMode === "off" ? "off" : a.calibrationSourceId ?? "automatic"} onChange={e => { const value = e.target.value; change(v => ({ ...v, calibrationMode: value === "off" ? "off" : "automatic", calibrationSourceId: ["automatic", "off"].includes(value) ? undefined : value })); }}>
+                      <option value="automatic">Automatically use examples with this rubric</option>
+                      <option value="off">Rubric and exemplary work only</option>
+                      {referenceAssignments.map(item => <option key={item.id} value={item.id}>{item.title} · {item.submissions.filter(s => s.instructorReference).length} instructor examples</option>)}
+                    </select>
+                  </label>
+                  <p><strong>{matchingCalibration.length} matching instructor examples available.</strong> Up to four recent examples are used; a student's own reference is excluded when regrading that student.</p>
+                  {!!matchingCalibration.length && <ul>{matchingCalibration.map(({ submission }) => <li key={submission.id}>{submission.name}: {submission.instructorReference!.points}/{submission.instructorReference!.maxPoints}</li>)}</ul>}
+                  {chosenCalibration && !a.confirmed && !a.submissions.length && <button className="secondary" disabled={!!busy} onClick={() => change(v => ({ ...v, criteria: structuredClone(chosenCalibration.criteria), rubricSource: chosenCalibration.rubricSource, confirmed: false }))}>Use this reference rubric</button>}
+                  <p className="muted">New submissions use this calibration automatically. Existing grades change only when you regrade them. Different rubrics are not mixed.</p>
+                </section>
               </div>
               <aside className="guidance">
                 <div className="guidance-art">
@@ -1734,6 +1757,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                                 <span> / {possible(a.criteria)}</span>
                               </div>
                             </div>
+                            {active.result.calibrationCount !== undefined && <p className="confirmed-note">Instructor calibration: {active.result.calibrationCount} reference example{active.result.calibrationCount === 1 ? "" : "s"} used.</p>}
                             {!!active.result.sources?.length && <details className="source-coverage" open><summary>Sources used and reading limitations</summary><ul>{active.result.sources.map((source, i) => <li key={i}><strong>{source.status}: </strong>{source.url ? <a href={source.url} target="_blank" rel="noreferrer">{source.label}</a> : source.label}<p>{source.detail}</p></li>)}</ul></details>}
                             {active.result.flags.length > 0 && (
                               <div className="flags">

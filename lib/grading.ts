@@ -19,6 +19,7 @@ export const resultSchema = z.object({
   model: z.string(),
   gradedAt: z.string(),
   sources: z.array(sourceSchema).max(200).optional(),
+  calibrationCount: z.number().int().min(0).max(4).optional(),
 });
 export const submissionSchema = z.object({
   id: z.string().min(1).max(80),
@@ -31,6 +32,7 @@ export const submissionSchema = z.object({
     maxPoints: z.number().positive().max(10000),
     comment: z.string().max(12000),
     recordedAt: z.string(),
+    criteria: z.array(criterionSchema).max(20).optional(),
   }).refine(v => v.points <= v.maxPoints, "Instructor reference exceeds its maximum.").optional(),
   sourceKind: z.literal("screenshot").optional(),
   extractionReviewed: z.boolean().optional(),
@@ -52,6 +54,8 @@ export const assignmentSchema = z.object({
   exemplarMaterial: materialRefSchema.optional(),
   exemplar: z.string().max(60000),
   confirmed: z.boolean(),
+  calibrationSourceId: z.string().max(80).optional(),
+  calibrationMode: z.enum(["automatic", "off"]).optional(),
   criteria: z.array(criterionSchema).max(20),
   submissions: z.array(submissionSchema).max(100),
   sample: z.boolean(),

@@ -201,3 +201,18 @@ test("instructor reference grades validate independently and export without chan
   base.submissions[0].instructorReference.points = 6;
   assert.equal(assignmentSchema.safeParse(base).success,false);
 });
+
+import { calibrationExamples, rubricSignature } from "../lib/calibration.ts";
+test("calibration selects instructor references only, matching the rubric snapshot and excluding self", () => {
+  const ref = { points: 4, maxPoints: 5, comment: "Check axes and sources.", recordedAt: "2026-01-01", criteria };
+  const make = (id, reference = ref) => ({ id, text: "Work", instructorReference: reference });
+  const records = [{ id: "source", criteria, submissions: [make("one"), make("two"), make("ai-only", undefined)] }];
+  delete records[0].submissions[2].instructorReference;
+  assert.equal(calibrationExamples(records, criteria, "one").length, 1);
+  assert.equal(calibrationExamples(records, criteria, "other").length, 2);
+  assert.equal(calibrationExamples(records, criteria, "other", "different-source").length, 0);
+  assert.equal(rubricSignature(criteria), rubricSignature(criteria.map(c => ({ ...c, id: c.id + "new" }))));
+  assert.equal(calibrationExamples(records, criteria.map(c => ({ ...c, maxPoints: c.maxPoints + 1 }))).length, 0);
+  records[0].criteria=[];
+  assert.equal(calibrationExamples(records, criteria).length, 2);
+});
