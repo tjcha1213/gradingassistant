@@ -14,6 +14,7 @@ import {
   Search,
   SlidersHorizontal,
   Sparkles,
+  RotateCcw,
   ShieldCheck,
   X,
   Loader2,
@@ -415,7 +416,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
     setSelected("");
     setTab("setup");
   }
-  async function gradeBatch(only?: string) {
+  async function gradeBatch(only?: string, regrade = false) {
     if (!a || running.current) return;
     try {
       validateRubric(a.criteria);
@@ -427,20 +428,18 @@ export default function Workspace({ displayName }: { displayName: string }) {
       return;
     }
     const queue = a.submissions.filter((s) =>
-      canGradeSubmission(s) && (only ? s.id === only : !s.result),
+      canGradeSubmission(s) && (only ? s.id === only : regrade ? !!s.result : !s.result),
     );
     if (!queue.length) return;
-    if (
-      only &&
-      a.submissions.find((s) => s.id === only)?.result &&
-      !window.confirm(
-        "Replace the existing grade and review edits with a fresh AI proposal?",
-      )
-    )
-      return;
+    const isRegrade = queue.some(s => !!s.result);
+    if (isRegrade && !window.confirm(
+      only
+        ? "Regrade this submission? A successful regrade replaces its current score, feedback and review edits with a new draft. If regrading fails, the existing grade is kept."
+        : `Regrade all ${queue.length} previously graded submissions in this assignment, including reviewed grades? Successful regrades replace scores, feedback and review edits with new drafts. Filters do not limit this batch. Failed or stopped submissions keep their existing grades.`,
+    )) return;
     running.current = true;
     stop.current = false;
-    setBusy("Grading");
+    setBusy(isRegrade ? "Regrading" : "Grading");
     setProgress({ done: 0, total: queue.length });
     setError("");
     let current = a;
@@ -450,7 +449,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
       for (const item of queue) {
         if (stop.current) break;
         controller.current = new AbortController();
-        setNotice(`Grading ${item.name || item.filename}…`);
+        setNotice(`${isRegrade ? "Regrading" : "Grading"} ${item.name || item.filename}…`);
         let next: Submission;
         try {
           const result = (await post<Result>(
@@ -603,7 +602,8 @@ export default function Workspace({ displayName }: { displayName: string }) {
     );
   const reviewed = a.submissions.filter((s) => s.status === "reviewed").length,
     proposed = a.submissions.filter((s) => s.status === "proposed").length,
-    pending = a.submissions.filter((s) => !s.result && canGradeSubmission(s)).length;
+    pending = a.submissions.filter((s) => !s.result && canGradeSubmission(s)).length,
+    regradable = a.submissions.filter(s => !!s.result && canGradeSubmission(s)).length;
   const visible = a.submissions.filter(
     (s) =>
       (filter === "all" || s.status === filter) &&
@@ -1454,6 +1454,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                       >
                         Review submission
                       </button>
+                      {s.result && <button className="secondary" disabled={!!busy || !aiReady || !a.confirmed || !canGradeSubmission(s)} aria-label={`Regrade ${s.name || s.filename}`} onClick={() => void gradeBatch(s.id)}><RotateCcw size={15} /> Regrade</button>}
                       <button
                         className="icon danger"
                         disabled={!!busy}
@@ -1507,6 +1508,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                 >
                   <Sparkles size={18} /> Grade {pending || ""} submissions
                 </button>
+                <button className="secondary" disabled={!!busy || !aiReady || !a.confirmed || !regradable} title="Regrade every previously graded submission in this assignment, including reviewed grades" onClick={() => void gradeBatch(undefined, true)}><RotateCcw size={16} /> Regrade all ({regradable})</button>
               </div>
             </section>
           )}
@@ -1541,6 +1543,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                 >
                   <Sparkles size={16} /> Grade remaining ({pending})
                 </button>
+                <button className="secondary" disabled={!!busy || !aiReady || !a.confirmed || !regradable} title="Regrade every previously graded submission in this assignment, including reviewed grades" onClick={() => void gradeBatch(undefined, true)}><RotateCcw size={16} /> Regrade all ({regradable})</button>
                 <button
                   className="primary"
                   disabled={
@@ -1641,6 +1644,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                         <span className={"badge " + active.status}>
                           {statusLabel[active.status]}
                         </span>
+                        {active.result && <button className="secondary" disabled={!!busy || !aiReady || !a.confirmed || !canGradeSubmission(active)} onClick={() => void gradeBatch(active.id)}><RotateCcw size={16} /> Regrade submission</button>}
                       </div>
                       {active.error && (
                         <div className="alert error">
@@ -1852,15 +1856,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                           </div>
                         </section>
                       )}
-                      {active.result && (
-                        <button
-                          className="text-button"
-                          disabled={!!busy || !aiReady || !a.confirmed || !canGradeSubmission(active)}
-                          onClick={() => gradeBatch(active.id)}
-                        >
-                          <Sparkles size={16} /> Generate a fresh proposal
-                        </button>
-                      )}
+
                     </>
                   ) : (
                     <section className="panel empty review-empty">
