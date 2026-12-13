@@ -216,3 +216,13 @@ test("calibration selects instructor references only, matching the rubric snapsh
   records[0].criteria=[];
   assert.equal(calibrationExamples(records, criteria).length, 2);
 });
+
+
+test("removed instructor examples stay excluded before the four-reference limit without deleting grades", () => {
+  const submissions = Array.from({ length: 6 }, (_, i) => ({ id: String(i), instructorReference: { points: 4, maxPoints: 5, comment: "Feedback", recordedAt: "2026-01-01", criteria } }));
+  const records = [{ id: "source", criteria, submissions }];
+  assert.deepEqual(calibrationExamples(records, criteria, undefined, undefined, ["0", "1"]).map(e => e.submission.id), ["2", "3", "4", "5"]);
+  assert.equal(submissions[0].instructorReference.points, 4);
+  const parsed = assignmentSchema.parse({ ...assignment, excludedCalibrationIds: ["0", "1"] });
+  assert.deepEqual(parsed.excludedCalibrationIds, ["0", "1"]);
+});

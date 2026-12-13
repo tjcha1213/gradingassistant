@@ -67,6 +67,7 @@ export const assignmentSchema = z.object({
   exemplar: z.string().max(60000),
   perfectExamples: z.array(perfectExampleSchema).max(4).optional(),
   confirmed: z.boolean(),
+  excludedCalibrationIds: z.array(z.string().max(80)).max(1000).optional(),
   calibrationSourceId: z.string().max(80).optional(),
   calibrationMode: z.enum(["automatic", "off"]).optional(),
   criteria: z.array(criterionSchema).max(20),

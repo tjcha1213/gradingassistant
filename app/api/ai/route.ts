@@ -27,6 +27,7 @@ const inputSchema = z.discriminatedUnion("action", [
     action: z.literal("grade"),
     perfectExamples: z.array(perfectExampleSchema).max(4).optional(),
     submissionId: z.string().max(80).optional(),
+    excludedCalibrationIds: z.array(z.string().max(80)).max(1000).optional(),
     calibrationSourceId: z.string().max(80).optional(),
     calibrationMode: z.enum(["automatic", "off"]).optional(),
     ...materialFields,
@@ -135,7 +136,7 @@ export async function POST(request: Request) {
     if (input.action === "grade" && input.calibrationMode !== "off") {
       const rows = await runtime.DB.prepare("SELECT payload FROM assignments WHERE owner = ? ORDER BY updated_at DESC").bind(user).all<{ payload: string }>();
       const assignments = rows.results.flatMap(row => { const parsed = assignmentSchema.safeParse(JSON.parse(row.payload)); return parsed.success ? [parsed.data] : []; });
-      const examples = calibrationExamples(assignments, input.criteria, input.submissionId, input.calibrationSourceId);
+      const examples = calibrationExamples(assignments, input.criteria, input.submissionId, input.calibrationSourceId, input.excludedCalibrationIds);
       for (const [index, example] of examples.entries()) {
         const student = example.submission, ref = student.instructorReference!;
         materialParts.push({ type: "input_text", text: calibrationText(student, index) });

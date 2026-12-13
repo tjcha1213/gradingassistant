@@ -2,10 +2,10 @@ import type { Assignment, Criterion, Submission } from "./grading.ts";
 export function rubricSignature(criteria: Criterion[]) {
   return JSON.stringify(criteria.map(c => ({ name: c.name.trim().toLowerCase(), description: c.description.replace(/\s+/g, " ").trim().toLowerCase(), maxPoints: c.maxPoints })).sort((a, b) => a.name.localeCompare(b.name)));
 }
-export function calibrationExamples(assignments: Assignment[], criteria: Criterion[], targetId?: string, sourceId?: string) {
+export function calibrationExamples(assignments: Assignment[], criteria: Criterion[], targetId?: string, sourceId?: string, excludedIds: string[] = []) {
   const signature = rubricSignature(criteria);
   return assignments.filter(a => !sourceId || a.id === sourceId).flatMap(a => a.submissions
-    .filter(s => s.instructorReference && s.id !== targetId && rubricSignature(s.instructorReference.criteria ?? a.criteria) === signature)
+    .filter(s => s.instructorReference && !excludedIds.includes(s.id) && s.id !== targetId && rubricSignature(s.instructorReference.criteria ?? a.criteria) === signature)
     .map(s => ({ assignment: a, submission: s })))
     .sort((a, b) => b.submission.instructorReference!.recordedAt.localeCompare(a.submission.instructorReference!.recordedAt))
     .slice(0, 4);

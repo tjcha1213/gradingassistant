@@ -468,6 +468,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
               submissionId: item.id,
               calibrationMode: current.calibrationMode ?? "automatic",
               calibrationSourceId: current.calibrationSourceId,
+              excludedCalibrationIds: current.excludedCalibrationIds,
               instructions: current.instructions,
               criteria: current.criteria,
               exemplar: current.exemplar,
@@ -641,7 +642,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
     </div>;
   }
   const calibrationAssignments = [a, ...saved.map(r => r.assignment).filter(item => item.id !== a.id)];
-  const matchingCalibration = a.calibrationMode === "off" ? [] : calibrationExamples(calibrationAssignments, a.criteria, undefined, a.calibrationSourceId);
+  const matchingCalibration = a.calibrationMode === "off" ? [] : calibrationExamples(calibrationAssignments, a.criteria, undefined, a.calibrationSourceId, a.excludedCalibrationIds);
   const referenceAssignments = calibrationAssignments.filter(item => item.submissions.some(s => s.instructorReference));
   const chosenCalibration = referenceAssignments.find(item => item.id === a.calibrationSourceId);
   const scoreTotal = active?.result ? total(reviewScores) : 0;
@@ -1224,6 +1225,11 @@ export default function Workspace({ displayName }: { displayName: string }) {
                     )}
                   </div>
                 </section>
+                {(a.exemplar.trim() || a.exemplarMaterial) && <section className="panel instructor-reference">
+                  <h3>General exemplary work</h3>
+                  <p>Remove the uploaded or pasted general example from this assignment.</p>
+                  <button disabled={!!busy} onClick={() => change(v => ({ ...v, exemplar: "", exemplarMaterial: undefined }))}>Remove general example</button>
+                </section>}
                 <PerfectExamples key={a.id} assignment={a} busy={!!busy} aiReady={aiReady} onChange={examples => change(v => v.id === a.id ? { ...v, perfectExamples: examples } : v)} />
                 <section className="panel instructor-reference">
                   <h3>Grade like your instructor</h3>
@@ -1236,7 +1242,15 @@ export default function Workspace({ displayName }: { displayName: string }) {
                     </select>
                   </label>
                   <p><strong>{matchingCalibration.length} matching instructor examples available.</strong> Up to four recent examples are used; a student's own reference is excluded when regrading that student.</p>
-                  {!!matchingCalibration.length && <ul>{matchingCalibration.map(({ submission }) => <li key={submission.id}>{submission.name}: {submission.instructorReference!.points}/{submission.instructorReference!.maxPoints}</li>)}</ul>}
+                  {!!matchingCalibration.length && <ul>{matchingCalibration.map(({ submission }) => <li key={submission.id}>
+                    <span>{submission.name}: {submission.instructorReference!.points}/{submission.instructorReference!.maxPoints}</span>{" "}
+                    <button className="secondary" disabled={!!busy} aria-label={`Remove ${submission.name} from grading examples`} onClick={() => change(v => ({ ...v, excludedCalibrationIds: [...new Set([...(v.excludedCalibrationIds ?? []), submission.id])] }))}>Remove example</button>
+                  </li>)}</ul>}
+                  <div className="standard-actions">
+                    {a.calibrationMode !== "off" && <button disabled={!!busy} onClick={() => change(v => ({ ...v, calibrationMode: "off" }))}>Stop using all instructor examples</button>}
+                    {!!a.excludedCalibrationIds?.length && <button disabled={!!busy} onClick={() => change(v => ({ ...v, excludedCalibrationIds: [] }))}>Restore removed instructor examples ({a.excludedCalibrationIds.length})</button>}
+                  </div>
+                  <p>Removing an example excludes it from grading for this assignment. Student files, scores and comments are kept. Save changes to keep your selections.</p>
                   {chosenCalibration && !a.confirmed && !a.submissions.length && <button className="secondary" disabled={!!busy} onClick={() => change(v => ({ ...v, criteria: structuredClone(chosenCalibration.criteria), rubricSource: chosenCalibration.rubricSource, confirmed: false }))}>Use this reference rubric</button>}
                   <p className="muted">New submissions use this calibration automatically. Existing grades change only when you regrade them. Different rubrics are not mixed.</p>
                 </section>
