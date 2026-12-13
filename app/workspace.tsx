@@ -1,0 +1,1854 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import {
+  BookOpen,
+  Check,
+  CheckCheck,
+  ChevronRight,
+  FileText,
+  FolderOpen,
+  Upload,
+  Plus,
+  Trash2,
+  Download,
+  Search,
+  SlidersHorizontal,
+  Sparkles,
+  ShieldCheck,
+  X,
+  Loader2,
+  AlertCircle,
+  PencilLine,
+  ListChecks,
+  GraduationCap,
+  CircleHelp,
+  Save,
+  Square,
+  CheckCircle2,
+} from "lucide-react";
+import {
+  newAssignment,
+  possible,
+  total,
+  validateRubric,
+  validateScores,
+  exportCSV,
+  type Assignment,
+  type SavedAssignment,
+  type Submission,
+  type Criterion,
+  type Score,
+  type Result,
+} from "../lib/grading";
+import { ACCEPT, extractFile } from "../lib/files";
+import { sampleAssignment } from "../lib/sample";
+type Tab = "setup" | "submissions" | "review";
+type WorkspacePayload = { assignments: SavedAssignment[]; aiReady: boolean };
+const statusLabel = {
+  ready: "Ready to grade",
+  proposed: "Needs review",
+  reviewed: "Reviewed",
+  error: "Needs attention",
+};
+async function api<T>(url: string, options?: RequestInit): Promise<T> {
+  const r = await fetch(url, options);
+  const data = (await r.json()) as T & { error?: string };
+  if (!r.ok) throw new Error(data.error || "Request failed. Please try again.");
+  return data;
+}
+function post<T>(url: string, data: unknown, signal?: AbortSignal) {
+  return api<T>(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+    signal,
+  });
+}
+function download(name: string, content: string, type: string) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+export default function Workspace({ displayName }: { displayName: string }) {
+  const [saved, setSaved] = useState<SavedAssignment[]>([]),
+    [a, setA] = useState<Assignment | null>(null),
+    [tab, setTab] = useState<Tab>("setup"),
+    [dirty, setDirty] = useState(false),
+    [loading, setLoading] = useState(true),
+    [busy, setBusy] = useState(""),
+    [error, setError] = useState(""),
+    [notice, setNotice] = useState(""),
+    [aiReady, setAiReady] = useState(false),
+    [filter, setFilter] = useState("all"),
+    [query, setQuery] = useState(""),
+    [selected, setSelected] = useState(""),
+    [progress, setProgress] = useState({ done: 0, total: 0 }),
+    [settings, setSettings] = useState(false),
+    [paste, setPaste] = useState(false),
+    [pasteName, setPasteName] = useState(""),
+    [pasteText, setPasteText] = useState(""),
+    [exportDrafts, setExportDrafts] = useState(false);
+  const revision = useRef(0),
+    stop = useRef(false),
+    running = useRef(false),
+    controller = useRef<AbortController | null>(null),
+    uploadRef = useRef<HTMLInputElement>(null);
+  const [reviewScores, setReviewScores] = useState<Score[]>([]),
+    [reviewFeedback, setReviewFeedback] = useState(""),
+    [reviewDirty, setReviewDirty] = useState(false);
+  useEffect(() => {
+    api<WorkspacePayload>("/api/workspace")
+      .then((data) => {
+        setSaved(data.assignments);
+        setAiReady(data.aiReady);
+        const first = data.assignments[0];
+        setA(first?.assignment ?? newAssignment());
+        revision.current = first?.revision ?? 0;
+        setDirty(!first);
+      })
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false));
+    return () => {
+      stop.current = true;
+      controller.current?.abort();
+    };
+  }, []);
+  useEffect(() => {
+    const f = (e: BeforeUnloadEvent) => {
+      if (dirty || reviewDirty || running.current) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", f);
+    return () => window.removeEventListener("beforeunload", f);
+  }, [dirty, reviewDirty]);
+  const active = a?.submissions.find((s) => s.id === selected);
+  useEffect(() => {
+    setReviewScores(active?.review ?? active?.result?.scores ?? []);
+    setReviewFeedback(active?.feedback ?? active?.result?.summary ?? "");
+    setReviewDirty(false);
+  }, [selected, active?.result, active?.review, active?.feedback]);
+  function change(fn: (v: Assignment) => Assignment) {
+    setA((v) => (v ? { ...fn(v), updatedAt: new Date().toISOString() } : v));
+    setDirty(true);
+    setNotice("");
+  }
+  async function persist(next: Assignment) {
+    const data = await post<{ revision: number; updatedAt: string }>(
+      "/api/workspace",
+      { assignment: next, revision: revision.current },
+    );
+    revision.current = data.revision;
+    next = { ...next, updatedAt: data.updatedAt };
+    setSaved((items) => [
+      { assignment: next, revision: data.revision },
+      ...items.filter((s) => s.assignment.id !== next.id),
+    ]);
+    setDirty(false);
+    return next;
+  }
+  async function save() {
+    if (!a) return;
+    if (reviewDirty) {
+      setError("Click Mark reviewed to apply your review edits before saving.");
+      return;
+    }
+    setBusy("Saving");
+    setError("");
+    try {
+      const next = await persist(a);
+      setA(next);
+      setNotice("Assignment saved to your private workspace.");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  }
+  function canLeave() {
+    return (
+      (!dirty && !reviewDirty) ||
+      window.confirm(
+        "You have unsaved changes. Discard them and switch assignments?",
+      )
+    );
+  }
+  function openAssignment(item?: SavedAssignment, sample = false) {
+    if (!canLeave()) return;
+    const next = sample
+      ? sampleAssignment()
+      : (item?.assignment ?? newAssignment());
+    setA(next);
+    revision.current = item?.revision ?? 0;
+    setDirty(!item);
+    setReviewDirty(false);
+    setSelected("");
+    setTab(sample ? "review" : "setup");
+    setError("");
+    setNotice("");
+    setFilter("all");
+    setQuery("");
+  }
+  function selectSubmission(id: string) {
+    if (reviewDirty && !window.confirm("Discard your unsaved review edits?"))
+      return;
+    setSelected(id);
+    setReviewDirty(false);
+    setTab("review");
+  }
+  function modifySubmission(id: string, fn: (s: Submission) => Submission) {
+    change((v) => ({
+      ...v,
+      submissions: v.submissions.map((s) => (s.id === id ? fn(s) : s)),
+    }));
+  }
+  async function importReference(file: File, key: "rubricSource" | "exemplar") {
+    setBusy("Reading file");
+    setError("");
+    try {
+      const text = await extractFile(file);
+      change((v) => ({ ...v, [key]: text }));
+      setNotice(`${file.name} is ready. Review the extracted text below.`);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  }
+  async function importStudents(files: FileList | File[]) {
+    if (!a) return;
+    setBusy("Reading submissions");
+    setError("");
+    const added: Submission[] = [];
+    const failures: string[] = [];
+    const names = new Set(a.submissions.map((s) => s.filename));
+    const batch = Array.from(files);
+    if (batch.length + a.submissions.length > 100) {
+      setError("Use at most 100 submissions per assignment.");
+      setBusy("");
+      return;
+    }
+    for (const file of batch) {
+      if (names.has(file.name)) {
+        failures.push(
+          `${file.name}: duplicate filename; rename it before uploading.`,
+        );
+        continue;
+      }
+      try {
+        const text = await extractFile(file);
+        added.push({
+          id: crypto.randomUUID(),
+          name: file.name.replace(/\.[^.]+$/, "").replace(/[_-]/g, " "),
+          studentId: "",
+          filename: file.name,
+          text,
+          status: "ready",
+        });
+        names.add(file.name);
+      } catch (e) {
+        failures.push(`${file.name}: ${(e as Error).message}`);
+      }
+    }
+    change((v) => ({ ...v, submissions: [...v.submissions, ...added] }));
+    setNotice(
+      `${added.length} submission${added.length === 1 ? "" : "s"} imported. Check student names and IDs before grading.`,
+    );
+    if (failures.length) setError(failures.join("\n"));
+    setBusy("");
+  }
+  async function draftRubric() {
+    if (!a) return;
+    setBusy("Drafting rubric");
+    setError("");
+    try {
+      const data = await post<{ criteria: Criterion[] }>("/api/ai", {
+        action: "rubric",
+        instructions: a.instructions,
+        source: a.rubricSource,
+        exemplar: a.exemplar,
+      });
+      change((v) => ({ ...v, criteria: data.criteria, confirmed: false }));
+      setNotice(
+        "Rubric draft created. Check every criterion and point value, then confirm it.",
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  }
+  function confirmRubric() {
+    if (!a) return;
+    try {
+      validateRubric(a.criteria);
+      change((v) => ({ ...v, confirmed: true }));
+      setNotice("Rubric confirmed. You’re ready to add student submissions.");
+      setTab("submissions");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  function reviseRubric() {
+    if (!a) return;
+    if (
+      a.submissions.some((s) => s.result) &&
+      !window.confirm(
+        "Revising the grading standard clears all grades and review edits for this assignment. Continue?",
+      )
+    )
+      return;
+    change((v) => ({
+      ...v,
+      confirmed: false,
+      submissions: v.submissions.map((s) => ({
+        ...s,
+        status: "ready",
+        result: undefined,
+        review: undefined,
+        feedback: undefined,
+        error: undefined,
+      })),
+    }));
+    setSelected("");
+    setTab("setup");
+  }
+  async function gradeBatch(only?: string) {
+    if (!a || running.current) return;
+    try {
+      validateRubric(a.criteria);
+      if (!a.confirmed) throw new Error("Confirm your rubric before grading.");
+      if (!aiReady)
+        throw new Error("Connect the AI service before generating grades.");
+    } catch (e) {
+      setError((e as Error).message);
+      return;
+    }
+    const queue = a.submissions.filter((s) =>
+      only ? s.id === only : !s.result && s.text.trim().length >= 20,
+    );
+    if (!queue.length) return;
+    if (
+      only &&
+      a.submissions.find((s) => s.id === only)?.result &&
+      !window.confirm(
+        "Replace the existing grade and review edits with a fresh AI proposal?",
+      )
+    )
+      return;
+    running.current = true;
+    stop.current = false;
+    setBusy("Grading");
+    setProgress({ done: 0, total: queue.length });
+    setError("");
+    let current = a;
+    let completed = 0;
+    try {
+      current = await persist(current);
+      for (const item of queue) {
+        if (stop.current) break;
+        controller.current = new AbortController();
+        setNotice(`Grading ${item.name || item.filename}…`);
+        let next: Submission;
+        try {
+          const result = (await post<Result>(
+            "/api/ai",
+            {
+              action: "grade",
+              instructions: current.instructions,
+              criteria: current.criteria,
+              exemplar: current.exemplar,
+              text: item.text,
+            },
+            controller.current.signal,
+          )) as Result;
+          next = {
+            ...item,
+            result,
+            status: "proposed",
+            error: undefined,
+            review: undefined,
+            feedback: undefined,
+          };
+        } catch (e) {
+          if (stop.current) break;
+          next = {
+            ...item,
+            error: (e as Error).message,
+            status: item.result ? item.status : "error",
+          };
+        }
+        current = {
+          ...current,
+          submissions: current.submissions.map((s) =>
+            s.id === next.id ? next : s,
+          ),
+        };
+        setA(current);
+        setDirty(true);
+        current = await persist(current);
+        setA(current);
+        completed++;
+        setProgress({ done: completed, total: queue.length });
+      }
+      const failed = current.submissions.filter((s) => s.error).length;
+      setNotice(
+        `${stop.current ? "Grading stopped. " : ""}${completed} of ${queue.length} processed.${failed ? ` ${failed} need attention.` : " Review the proposed grades before exporting."}`,
+      );
+      setTab("review");
+    } catch (e) {
+      setError(
+        (e as Error).message +
+          " The current result remains on screen; save or export a backup before leaving.",
+      );
+    } finally {
+      setBusy("");
+      running.current = false;
+      controller.current = null;
+    }
+  }
+  function approveReview() {
+    if (!a || !active?.result) return;
+    try {
+      validateScores(reviewScores, a.criteria);
+      const next = {
+        ...a,
+        submissions: a.submissions.map((s) =>
+          s.id === selected
+            ? {
+                ...s,
+                review: reviewScores,
+                feedback: reviewFeedback,
+                status: "reviewed" as const,
+              }
+            : s,
+        ),
+      };
+      setA(next);
+      setDirty(true);
+      setReviewDirty(false);
+      setNotice("Review recorded. Save changes to keep it in your workspace.");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  function manualGrade(s: Submission) {
+    if (!a || !a.confirmed) return;
+    const result: Result = {
+      scores: a.criteria.map((c) => ({
+        criterionId: c.id,
+        points: 0,
+        feedback: "",
+        evidence: "",
+      })),
+      summary: "",
+      flags: [
+        "Manual assessment: enter criterion scores and feedback before marking reviewed.",
+      ],
+      model: "Instructor assessment",
+      gradedAt: new Date().toISOString(),
+    };
+    modifySubmission(s.id, (v) => ({ ...v, result, status: "proposed" }));
+    selectSubmission(s.id);
+  }
+  async function deleteAssignment() {
+    if (
+      !a ||
+      !window.confirm(
+        `Delete “${a.title}” and its submissions? Export a backup first if you need a copy.`,
+      )
+    )
+      return;
+    setBusy("Deleting");
+    try {
+      if (revision.current)
+        await api("/api/workspace", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: a.id }),
+        });
+      setSaved((v) => v.filter((s) => s.assignment.id !== a.id));
+      setA(newAssignment());
+      revision.current = 0;
+      setDirty(true);
+      setSelected("");
+      setTab("setup");
+      setSettings(false);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  }
+  if (loading)
+    return (
+      <div className="loading-screen">
+        <Loader2 className="spin" />
+        <h1>Opening your workspace</h1>
+      </div>
+    );
+  if (!a)
+    return (
+      <div className="loading-screen">
+        <AlertCircle />
+        <h1>Workspace unavailable</h1>
+        <p>{error}</p>
+        <button onClick={() => location.reload()}>Try again</button>
+      </div>
+    );
+  const reviewed = a.submissions.filter((s) => s.status === "reviewed").length,
+    proposed = a.submissions.filter((s) => s.status === "proposed").length,
+    pending = a.submissions.filter((s) => !s.result).length;
+  const visible = a.submissions.filter(
+    (s) =>
+      (filter === "all" || s.status === filter) &&
+      `${s.name} ${s.studentId} ${s.filename}`
+        .toLowerCase()
+        .includes(query.toLowerCase()),
+  );
+  const scoreTotal = active?.result ? total(reviewScores) : 0;
+  const addCriterion = () =>
+    change((v) => ({
+      ...v,
+      criteria: [
+        ...v.criteria,
+        { id: crypto.randomUUID(), name: "", description: "", maxPoints: 10 },
+      ],
+    }));
+  function editCriterion(
+    id: string,
+    field: keyof Criterion,
+    value: string | number,
+  ) {
+    change((v) => ({
+      ...v,
+      criteria: v.criteria.map((c) =>
+        c.id === id ? { ...c, [field]: value } : c,
+      ),
+    }));
+  }
+  return (
+    <div className="app-layout">
+      <aside className="sidebar">
+        <a className="brand" href="/">
+          <span className="brand-icon">
+            <BookOpen size={23} />
+          </span>
+          <span>
+            Grading<span className="brand-sub">ASSISTANT</span>
+          </span>
+        </a>
+        <div className="workspace-label">TEACHING WORKSPACE</div>
+        <button className="nav-item current" onClick={() => setTab("setup")}>
+          <FolderOpen size={19} /> Assignments{" "}
+          <span className="count">{saved.length}</span>
+        </button>
+        <button className="nav-item" onClick={() => setSettings(true)}>
+          <SlidersHorizontal size={19} /> Workspace settings
+        </button>
+        <div className="sidebar-section">
+          <span>YOUR ASSIGNMENTS</span>
+          <button
+            className="icon"
+            aria-label="New assignment"
+            disabled={!!busy}
+            onClick={() => openAssignment()}
+          >
+            <Plus size={17} />
+          </button>
+        </div>
+        <div className="assignment-nav">
+          {saved.length ? (
+            saved.map((item) => (
+              <button
+                key={item.assignment.id}
+                disabled={!!busy}
+                className={item.assignment.id === a.id ? "selected" : ""}
+                onClick={() => openAssignment(item)}
+              >
+                <FileText size={16} />
+                <span>
+                  {item.assignment.title}
+                  <small>
+                    {item.assignment.course || "No course assigned"}
+                  </small>
+                </span>
+              </button>
+            ))
+          ) : (
+            <p className="muted">Your saved assignments will appear here.</p>
+          )}
+        </div>
+        <div className="sidebar-bottom">
+          <div className="example-box">
+            <Sparkles size={21} />
+            <strong>See a complete example</strong>
+            <p>Explore a rubric, submissions, and reviewable grades.</p>
+            <button
+              disabled={!!busy}
+              onClick={() => openAssignment(undefined, true)}
+            >
+              Open example
+            </button>
+          </div>
+          <div className="user">
+            <span className="avatar">
+              {displayName.slice(0, 1).toUpperCase()}
+            </span>
+            <div>
+              <strong>{displayName}</strong>
+              <small>Private workspace</small>
+            </div>
+            <ShieldCheck size={17} />
+          </div>
+        </div>
+      </aside>
+      <main>
+        <header className="topbar">
+          <div className="breadcrumb">
+            Workspace <ChevronRight size={14} /> <strong>Assignments</strong>
+          </div>
+          <div className="topbar-actions">
+            <span className={"connection " + (aiReady ? "online" : "")}>
+              <i />
+              {aiReady ? "AI connected" : "AI setup pending"}
+            </span>
+            <button
+              className="secondary"
+              disabled={!!busy}
+              onClick={() => openAssignment()}
+            >
+              <Plus size={16} /> New assignment
+            </button>
+          </div>
+        </header>
+        <div className="workspace">
+          <div className="page-heading">
+            <div>
+              <div className="eyebrow">
+                YOUR GRADING, WITH A SECOND SET OF EYES
+              </div>
+              <h1>
+                {a.title === "Untitled assignment"
+                  ? "Assignment workspace"
+                  : a.title}
+              </h1>
+              <p>
+                One standard for every submission. Your judgment on every grade.
+              </p>
+            </div>
+            <div className="save-actions">
+              <span className={dirty ? "unsaved" : "muted"}>
+                {dirty ? "Unsaved changes" : "All changes saved"}
+              </span>
+              <button
+                className="primary"
+                disabled={!!busy || !dirty}
+                onClick={save}
+              >
+                <Save size={16} />
+                {busy === "Saving" ? "Saving…" : "Save changes"}
+              </button>
+            </div>
+          </div>
+          {a.sample && (
+            <div className="sample-banner">
+              <Sparkles size={17} /> Example assignment · Fictional students and
+              illustrative scores.
+            </div>
+          )}
+          <label className="mobile-assignment-picker">
+            Assignment
+            <select
+              disabled={!!busy}
+              value={a.id}
+              onChange={(e) =>
+                openAssignment(
+                  saved.find((item) => item.assignment.id === e.target.value),
+                )
+              }
+            >
+              {!saved.some((item) => item.assignment.id === a.id) && (
+                <option value={a.id}>{a.title} (unsaved)</option>
+              )}
+              {saved.map((item) => (
+                <option key={item.assignment.id} value={item.assignment.id}>
+                  {item.assignment.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="metrics">
+            <div>
+              <span className="metric-icon">
+                <FileText />
+              </span>
+              <section>
+                <strong>{a.submissions.length}</strong>
+                <span>Submissions</span>
+              </section>
+            </div>
+            <div>
+              <span className="metric-icon gold">
+                <PencilLine />
+              </span>
+              <section>
+                <strong>{proposed}</strong>
+                <span>Awaiting review</span>
+              </section>
+            </div>
+            <div>
+              <span className="metric-icon mint">
+                <CheckCheck />
+              </span>
+              <section>
+                <strong>{reviewed}</strong>
+                <span>Reviewed</span>
+              </section>
+            </div>
+            <div>
+              <span className="metric-icon lilac">
+                <ListChecks />
+              </span>
+              <section>
+                <strong>
+                  {possible(a.criteria) || "—"}
+                  <small>{a.criteria.length ? " pts" : ""}</small>
+                </strong>
+                <span>Rubric total</span>
+              </section>
+            </div>
+          </div>
+          <nav className="tabs" aria-label="Grading workflow">
+            {(
+              [
+                ["setup", "Assignment & rubric", ListChecks],
+                ["submissions", "Student submissions", Upload],
+                ["review", "Review & export", CheckCheck],
+              ] as const
+            ).map(([key, label, Icon]) => (
+              <button
+                key={key}
+                aria-current={tab === key ? "page" : undefined}
+                onClick={() => setTab(key)}
+              >
+                <Icon size={18} />
+                {label}
+                {key === "submissions" && a.submissions.length > 0 && (
+                  <span>{a.submissions.length}</span>
+                )}
+              </button>
+            ))}
+          </nav>
+          {error && (
+            <div className="alert error" role="alert">
+              <AlertCircle size={20} />
+              <p>{error}</p>
+              <button
+                className="icon"
+                aria-label="Dismiss error"
+                onClick={() => setError("")}
+              >
+                <X size={17} />
+              </button>
+            </div>
+          )}
+          {notice && (
+            <div className="alert success" role="status">
+              <CheckCircle2 size={19} />
+              <p>{notice}</p>
+            </div>
+          )}
+          {busy && (
+            <div className="busy" role="status">
+              <Loader2 className="spin" size={18} />
+              {busy}
+              {busy === "Grading" && (
+                <>
+                  <progress value={progress.done} max={progress.total} />
+                  <span>
+                    {progress.done} / {progress.total}
+                  </span>
+                  <button
+                    className="secondary"
+                    onClick={() => {
+                      stop.current = true;
+                      controller.current?.abort();
+                    }}
+                  >
+                    <Square size={13} /> Stop
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+          {tab === "setup" && (
+            <div className="setup-grid">
+              <div className="setup-main">
+                <section className="panel">
+                  <div className="section-heading">
+                    <span className="section-icon">
+                      <GraduationCap size={22} />
+                    </span>
+                    <div>
+                      <h2>The assignment</h2>
+                      <p>Give the grading standard its context.</p>
+                    </div>
+                  </div>
+                  <fieldset disabled={!!busy || a.confirmed}>
+                    <div className="two-fields">
+                      <label>
+                        Assignment title
+                        <input
+                          maxLength={200}
+                          value={a.title}
+                          onChange={(e) =>
+                            change((v) => ({ ...v, title: e.target.value }))
+                          }
+                        />
+                      </label>
+                      <label>
+                        Course / section
+                        <input
+                          placeholder="e.g. ECON 101 · Section B"
+                          maxLength={160}
+                          value={a.course}
+                          onChange={(e) =>
+                            change((v) => ({ ...v, course: e.target.value }))
+                          }
+                        />
+                      </label>
+                    </div>
+                    <label>
+                      Assignment instructions
+                      <textarea
+                        rows={4}
+                        maxLength={16000}
+                        placeholder="What were students asked to do? Include the prompt, requirements, and relevant context."
+                        value={a.instructions}
+                        onChange={(e) =>
+                          change((v) => ({
+                            ...v,
+                            instructions: e.target.value,
+                          }))
+                        }
+                      />
+                    </label>
+                  </fieldset>
+                </section>
+                <section className="panel">
+                  <div className="section-heading">
+                    <span className="section-icon">
+                      <ListChecks size={22} />
+                    </span>
+                    <div>
+                      <h2>Define your grading standard</h2>
+                      <p>Start with a rubric, exemplary work, or both.</p>
+                    </div>
+                    {a.confirmed && (
+                      <span className="badge reviewed">
+                        <Check size={13} /> Confirmed
+                      </span>
+                    )}
+                  </div>
+                  <fieldset disabled={!!busy || a.confirmed}>
+                    <div className="reference-grid">
+                      {(
+                        [
+                          [
+                            "rubricSource",
+                            "Assignment rubric",
+                            "Criteria, performance levels, and point values.",
+                          ],
+                          [
+                            "exemplar",
+                            "Exemplary work",
+                            "A model response to anchor expectations.",
+                          ],
+                        ] as const
+                      ).map(([key, title, help]) => (
+                        <div className="reference" key={key}>
+                          <h3>
+                            {title}
+                            <span>
+                              {key === "exemplar" ? "Optional" : "Recommended"}
+                            </span>
+                          </h3>
+                          <label
+                            className="drop-zone"
+                            onDragOver={(e) => e.preventDefault()}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              if (
+                                !busy &&
+                                !a.confirmed &&
+                                e.dataTransfer.files[0]
+                              )
+                                void importReference(
+                                  e.dataTransfer.files[0],
+                                  key,
+                                );
+                            }}
+                          >
+                            <Upload size={24} />
+                            <strong>Click to upload or drop a file</strong>
+                            <span>PDF, DOCX, TXT, MD · up to 10 MB</span>
+                            <input
+                              type="file"
+                              accept={ACCEPT}
+                              aria-label={`Upload ${title.toLowerCase()}`}
+                              onChange={(e) => {
+                                if (e.target.files?.[0])
+                                  void importReference(e.target.files[0], key);
+                                e.target.value = "";
+                              }}
+                            />
+                          </label>
+                          <label className="small-label">
+                            {help}
+                            <textarea
+                              rows={5}
+                              maxLength={60000}
+                              value={a[key]}
+                              placeholder="Or paste the text here…"
+                              onChange={(e) =>
+                                change((v) => ({ ...v, [key]: e.target.value }))
+                              }
+                            />
+                          </label>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="standard-actions">
+                      <button
+                        className="primary"
+                        disabled={
+                          !aiReady ||
+                          (!a.rubricSource.trim() && !a.exemplar.trim())
+                        }
+                        onClick={draftRubric}
+                      >
+                        <Sparkles size={17} /> Draft criteria with AI
+                      </button>
+                      <span className="muted">
+                        Or add criteria manually below.
+                      </span>
+                    </div>
+                  </fieldset>
+                  {!aiReady && (
+                    <div className="inline-note">
+                      <CircleHelp size={17} />
+                      <span>
+                        AI setup is pending. You can still build a rubric
+                        manually and prepare submissions.
+                      </span>
+                    </div>
+                  )}
+                  <div className="rubric-heading">
+                    <h3>Scoring criteria</h3>
+                    <span>{possible(a.criteria)} total points</span>
+                  </div>
+                  <fieldset disabled={!!busy || a.confirmed}>
+                    {a.criteria.length ? (
+                      <div className="criteria-list">
+                        {a.criteria.map((c, i) => (
+                          <article className="criterion-editor" key={c.id}>
+                            <span className="criterion-number">{i + 1}</span>
+                            <div>
+                              <div className="criterion-top">
+                                <label className="grow">
+                                  Criterion
+                                  <input
+                                    aria-label={`Criterion ${i + 1} name`}
+                                    maxLength={160}
+                                    placeholder="e.g. Evidence & analysis"
+                                    value={c.name}
+                                    onChange={(e) =>
+                                      editCriterion(
+                                        c.id,
+                                        "name",
+                                        e.target.value,
+                                      )
+                                    }
+                                  />
+                                </label>
+                                <label className="points-field">
+                                  Points
+                                  <input
+                                    aria-label={`Criterion ${i + 1} maximum points`}
+                                    type="number"
+                                    min={0.5}
+                                    max={1000}
+                                    step={0.5}
+                                    value={c.maxPoints}
+                                    onChange={(e) =>
+                                      editCriterion(
+                                        c.id,
+                                        "maxPoints",
+                                        Number(e.target.value),
+                                      )
+                                    }
+                                  />
+                                </label>
+                                <button
+                                  className="icon danger"
+                                  aria-label={`Remove criterion ${i + 1}`}
+                                  onClick={() =>
+                                    change((v) => ({
+                                      ...v,
+                                      criteria: v.criteria.filter(
+                                        (x) => x.id !== c.id,
+                                      ),
+                                    }))
+                                  }
+                                >
+                                  <Trash2 size={17} />
+                                </button>
+                              </div>
+                              <label>
+                                Scoring guidance
+                                <textarea
+                                  rows={3}
+                                  maxLength={4000}
+                                  placeholder="Describe full, partial, and minimal credit."
+                                  value={c.description}
+                                  onChange={(e) =>
+                                    editCriterion(
+                                      c.id,
+                                      "description",
+                                      e.target.value,
+                                    )
+                                  }
+                                />
+                              </label>
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="empty-criteria">
+                        <ListChecks size={26} />
+                        <p>Your criteria will appear here.</p>
+                        <span>
+                          Clear descriptions make grading more consistent.
+                        </span>
+                      </div>
+                    )}
+                    <button
+                      className="text-button"
+                      disabled={a.criteria.length >= 20}
+                      onClick={addCriterion}
+                    >
+                      <Plus size={17} /> Add criterion
+                    </button>
+                  </fieldset>
+                  <div className="panel-footer">
+                    {a.confirmed ? (
+                      <>
+                        <span className="confirmed-note">
+                          <ShieldCheck size={17} /> This rubric is the standard
+                          for every submission.
+                        </span>
+                        <button
+                          className="secondary"
+                          disabled={!!busy}
+                          onClick={reviseRubric}
+                        >
+                          Revise rubric
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <span>Review all criteria before continuing.</span>
+                        <button
+                          className="primary"
+                          disabled={!!busy || !a.criteria.length}
+                          onClick={confirmRubric}
+                        >
+                          <Check size={17} /> Confirm rubric
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </section>
+              </div>
+              <aside className="guidance">
+                <div className="guidance-art">
+                  <BookOpen size={42} />
+                  <span>
+                    <Check size={19} />
+                  </span>
+                </div>
+                <h2>Consistency starts here.</h2>
+                <p>
+                  A specific rubric gives every student the same starting point.
+                </p>
+                <div className="guide-item">
+                  <CheckCircle2 size={18} />
+                  <div>
+                    <strong>Make expectations explicit</strong>
+                    <p>
+                      Describe what earns full and partial credit for each
+                      criterion.
+                    </p>
+                  </div>
+                </div>
+                <div className="guide-item">
+                  <CheckCircle2 size={18} />
+                  <div>
+                    <strong>Use examples as a reference</strong>
+                    <p>
+                      Different approaches can meet the same standard. Exemplary
+                      work is not an answer to copy.
+                    </p>
+                  </div>
+                </div>
+                <div className="guide-item">
+                  <CheckCircle2 size={18} />
+                  <div>
+                    <strong>Keep the final say</strong>
+                    <p>
+                      Review the evidence, adjust scores, and approve grades
+                      before export.
+                    </p>
+                  </div>
+                </div>
+                <div className="privacy-note">
+                  <ShieldCheck size={20} />
+                  <p>
+                    Only you can access this workspace. AI grading sends the
+                    grading materials and extracted submission text to OpenAI.
+                  </p>
+                </div>
+              </aside>
+            </div>
+          )}
+          {tab === "submissions" && (
+            <section className="panel">
+              <div className="section-heading">
+                <span className="section-icon">
+                  <Upload size={23} />
+                </span>
+                <div>
+                  <h2>Student submissions</h2>
+                  <p>
+                    Add the class’s work, then check the names and extracted
+                    text.
+                  </p>
+                </div>
+                <span className="badge neutral">
+                  {a.submissions.length} / 100 files
+                </span>
+              </div>
+              {!a.confirmed && (
+                <div className="inline-note">
+                  <AlertCircle size={18} />
+                  <span>
+                    You can upload now. Confirm the rubric before generating
+                    grades.
+                  </span>
+                  <button
+                    className="text-button"
+                    onClick={() => setTab("setup")}
+                  >
+                    Review rubric
+                  </button>
+                </div>
+              )}
+              <div
+                className="batch-drop"
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (!busy) void importStudents(e.dataTransfer.files);
+                }}
+              >
+                <span className="upload-orbit">
+                  <Upload size={30} />
+                </span>
+                <h3>Bring in the whole batch.</h3>
+                <p>Drop student submissions here, or choose multiple files.</p>
+                <button
+                  className="primary"
+                  disabled={!!busy}
+                  onClick={() => uploadRef.current?.click()}
+                >
+                  <Plus size={17} /> Choose files
+                </button>
+                <input
+                  ref={uploadRef}
+                  type="file"
+                  multiple
+                  accept={ACCEPT}
+                  aria-label="Upload student submissions"
+                  disabled={!!busy}
+                  onChange={(e) => {
+                    if (e.target.files) void importStudents(e.target.files);
+                    e.target.value = "";
+                  }}
+                />
+                <span className="muted">
+                  PDF, DOCX, TXT, MD · 10 MB per file · Text-based PDFs, up to
+                  40 pages
+                </span>
+                <button
+                  className="text-button"
+                  disabled={!!busy}
+                  onClick={() => setPaste(!paste)}
+                >
+                  Paste a submission instead
+                </button>
+              </div>
+              {paste && (
+                <form
+                  className="paste-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (a.submissions.length >= 100) {
+                      setError("This assignment already has 100 submissions.");
+                      return;
+                    }
+                    change((v) => ({
+                      ...v,
+                      submissions: [
+                        ...v.submissions,
+                        {
+                          id: crypto.randomUUID(),
+                          name: pasteName.trim(),
+                          studentId: "",
+                          filename: pasteName.trim() + ".txt",
+                          text: pasteText.trim(),
+                          status: "ready",
+                        },
+                      ],
+                    }));
+                    setPaste(false);
+                    setPasteName("");
+                    setPasteText("");
+                  }}
+                >
+                  <label>
+                    Student name
+                    <input
+                      required
+                      value={pasteName}
+                      maxLength={160}
+                      onChange={(e) => setPasteName(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Submission text
+                    <textarea
+                      required
+                      minLength={20}
+                      maxLength={60000}
+                      rows={6}
+                      value={pasteText}
+                      onChange={(e) => setPasteText(e.target.value)}
+                    />
+                  </label>
+                  <div className="actions">
+                    <button
+                      className="primary"
+                      disabled={
+                        !!busy ||
+                        pasteText.trim().length < 20 ||
+                        !pasteName.trim()
+                      }
+                    >
+                      Add submission
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => setPaste(false)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              )}
+              <div className="list-heading">
+                <div>
+                  <h3>Files ready for your review</h3>
+                  <p className="muted">
+                    Names come from filenames. Verify names and enrolled student
+                    IDs below.
+                  </p>
+                </div>
+                <span className="badge neutral">
+                  {a.submissions.length} submissions
+                </span>
+              </div>
+              {a.submissions.length ? (
+                <div className="upload-list">
+                  {a.submissions.map((s) => (
+                    <article key={s.id}>
+                      <span className="file-icon">
+                        <FileText size={21} />
+                      </span>
+                      <div className="file-meta">
+                        <strong>{s.filename}</strong>
+                        <small>
+                          {s.text.length.toLocaleString()} characters extracted
+                        </small>
+                      </div>
+                      <label>
+                        Student name
+                        <input
+                          aria-label={`Student name for ${s.filename}`}
+                          disabled={!!busy}
+                          value={s.name}
+                          maxLength={160}
+                          onChange={(e) =>
+                            modifySubmission(s.id, (v) => ({
+                              ...v,
+                              name: e.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                      <label>
+                        Student ID
+                        <input
+                          aria-label={`Student ID for ${s.filename}`}
+                          disabled={!!busy}
+                          value={s.studentId}
+                          maxLength={100}
+                          placeholder="Optional ID"
+                          onChange={(e) =>
+                            modifySubmission(s.id, (v) => ({
+                              ...v,
+                              studentId: e.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                      <button
+                        className="secondary"
+                        onClick={() => selectSubmission(s.id)}
+                      >
+                        View text
+                      </button>
+                      <button
+                        className="icon danger"
+                        disabled={!!busy}
+                        aria-label={`Remove ${s.filename}`}
+                        onClick={() => {
+                          if (
+                            s.result &&
+                            !window.confirm(
+                              "Remove this submission and its grade?",
+                            )
+                          )
+                            return;
+                          change((v) => ({
+                            ...v,
+                            submissions: v.submissions.filter(
+                              (x) => x.id !== s.id,
+                            ),
+                          }));
+                          if (selected === s.id) setSelected("");
+                        }}
+                      >
+                        <Trash2 size={17} />
+                      </button>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <div className="empty">
+                  <FileText size={30} />
+                  <h3>No submissions yet</h3>
+                  <p>
+                    Upload files or paste a response to start your grading
+                    batch.
+                  </p>
+                </div>
+              )}
+              <div className="panel-footer">
+                <div>
+                  <strong>{pending} submissions ready for grading</strong>
+                  <p className="muted">
+                    AI suggestions are drafts until you review them.
+                  </p>
+                </div>
+                <button
+                  className="primary"
+                  disabled={!!busy || !aiReady || !a.confirmed || !pending}
+                  onClick={() => gradeBatch()}
+                >
+                  <Sparkles size={18} /> Grade {pending || ""} submissions
+                </button>
+              </div>
+            </section>
+          )}
+          {tab === "review" && (
+            <>
+              <section className="review-toolbar">
+                <div className="search">
+                  <Search size={18} />
+                  <input
+                    aria-label="Search students"
+                    placeholder="Search student, ID, or filename"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                </div>
+                <select
+                  aria-label="Filter submissions by status"
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                >
+                  <option value="all">All submissions</option>
+                  {Object.entries(statusLabel).map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  className="secondary"
+                  disabled={!!busy || !aiReady || !a.confirmed || !pending}
+                  onClick={() => gradeBatch()}
+                >
+                  <Sparkles size={16} /> Grade remaining ({pending})
+                </button>
+                <button
+                  className="primary"
+                  disabled={
+                    (reviewed === 0 && !exportDrafts) ||
+                    a.submissions.every((s) => !s.result)
+                  }
+                  onClick={() => {
+                    if (reviewDirty) {
+                      setError("Apply your review edits before exporting.");
+                      return;
+                    }
+                    download(
+                      "grades.csv",
+                      exportCSV(a, exportDrafts),
+                      "text/csv;charset=utf-8",
+                    );
+                  }}
+                >
+                  <Download size={16} /> Export CSV
+                </button>
+              </section>
+              <div className="export-note">
+                <label className="checkbox">
+                  <input
+                    type="checkbox"
+                    checked={exportDrafts}
+                    onChange={(e) => setExportDrafts(e.target.checked)}
+                  />{" "}
+                  Include unreviewed drafts in export
+                </label>
+                <span>Default export: reviewed grades only.</span>
+              </div>
+              <div className="review-layout">
+                <section className="panel student-list">
+                  <div className="list-heading">
+                    <h3>Submissions</h3>
+                    <span>{visible.length}</span>
+                  </div>
+                  {visible.length ? (
+                    visible.map((s) => (
+                      <button
+                        className={
+                          "student-row " + (selected === s.id ? "active" : "")
+                        }
+                        key={s.id}
+                        onClick={() => selectSubmission(s.id)}
+                      >
+                        <span className="student-avatar">
+                          {s.name
+                            .split(" ")
+                            .map((w) => w[0])
+                            .slice(0, 2)
+                            .join("")
+                            .toUpperCase() || "?"}
+                        </span>
+                        <span className="student-info">
+                          <strong>{s.name || s.filename}</strong>
+                          <small>{s.studentId || s.filename}</small>
+                          <span className={"badge " + s.status}>
+                            {statusLabel[s.status]}
+                          </span>
+                        </span>
+                        <span className="student-score">
+                          {s.result ? total(s.review ?? s.result.scores) : "—"}
+                          {s.result && <small>/{possible(a.criteria)}</small>}
+                        </span>
+                      </button>
+                    ))
+                  ) : (
+                    <div className="empty">
+                      <Search size={26} />
+                      <p>
+                        {a.submissions.length
+                          ? "No matching submissions."
+                          : "Add submissions to begin."}
+                      </p>
+                      <button
+                        className="secondary"
+                        onClick={() => setTab("submissions")}
+                      >
+                        Add submissions
+                      </button>
+                    </div>
+                  )}
+                </section>
+                <section className="review-detail">
+                  {active ? (
+                    <>
+                      <div className="panel review-header">
+                        <div>
+                          <div className="eyebrow">INDIVIDUAL REVIEW</div>
+                          <h2>{active.name || active.filename}</h2>
+                          <p>
+                            {active.studentId ? active.studentId + " · " : ""}
+                            {active.filename}
+                          </p>
+                        </div>
+                        <span className={"badge " + active.status}>
+                          {statusLabel[active.status]}
+                        </span>
+                      </div>
+                      {active.error && (
+                        <div className="alert error">
+                          <AlertCircle size={18} />
+                          <p>{active.error}</p>
+                        </div>
+                      )}
+                      <details
+                        className="panel submission-text"
+                        open={!active.result}
+                      >
+                        <summary>
+                          <FileText size={18} /> Extracted submission{" "}
+                          <span>
+                            {active.text.length.toLocaleString()} characters
+                          </span>
+                        </summary>
+                        <pre>{active.text}</pre>
+                        <p className="muted">
+                          Grading uses this extracted text, not visual layout,
+                          images, or handwritten content.
+                        </p>
+                      </details>
+                      {active.result ? (
+                        <>
+                          <section className="panel">
+                            <div className="score-heading">
+                              <div>
+                                <h3>Criterion-level assessment</h3>
+                                <p>
+                                  Check the evidence and adjust where needed.
+                                </p>
+                              </div>
+                              <div className="total-score">
+                                {scoreTotal}
+                                <span> / {possible(a.criteria)}</span>
+                              </div>
+                            </div>
+                            {active.result.flags.length > 0 && (
+                              <div className="flags">
+                                <AlertCircle size={18} />
+                                <ul>
+                                  {active.result.flags.map((flag, i) => (
+                                    <li key={i}>{flag}</li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+                            <fieldset disabled={!!busy}>
+                              {a.criteria.map((c) => {
+                                const score = reviewScores.find(
+                                  (s) => s.criterionId === c.id,
+                                );
+                                if (!score) return null;
+                                return (
+                                  <article className="score-card" key={c.id}>
+                                    <div className="score-card-heading">
+                                      <h4>{c.name}</h4>
+                                      <label>
+                                        <span className="sr-only">
+                                          {c.name} score
+                                        </span>
+                                        <input
+                                          aria-label={`${c.name} score`}
+                                          type="number"
+                                          min={0}
+                                          max={c.maxPoints}
+                                          step={0.5}
+                                          value={score.points}
+                                          onChange={(e) => {
+                                            setReviewScores((v) =>
+                                              v.map((x) =>
+                                                x.criterionId === c.id
+                                                  ? {
+                                                      ...x,
+                                                      points: Number(
+                                                        e.target.value,
+                                                      ),
+                                                    }
+                                                  : x,
+                                              ),
+                                            );
+                                            setReviewDirty(true);
+                                          }}
+                                        />
+                                        <span>/ {c.maxPoints}</span>
+                                      </label>
+                                    </div>
+                                    <details className="criterion-guide">
+                                      <summary>Rubric guidance</summary>
+                                      <p>{c.description}</p>
+                                    </details>
+                                    {score.evidence && (
+                                      <blockquote>
+                                        <span>FROM THE SUBMISSION</span>“
+                                        {score.evidence}”
+                                      </blockquote>
+                                    )}
+                                    <label className="small-label">
+                                      Criterion feedback
+                                      <textarea
+                                        rows={3}
+                                        maxLength={8000}
+                                        value={score.feedback}
+                                        onChange={(e) => {
+                                          setReviewScores((v) =>
+                                            v.map((x) =>
+                                              x.criterionId === c.id
+                                                ? {
+                                                    ...x,
+                                                    feedback: e.target.value,
+                                                  }
+                                                : x,
+                                            ),
+                                          );
+                                          setReviewDirty(true);
+                                        }}
+                                      />
+                                    </label>
+                                  </article>
+                                );
+                              })}
+                              <label className="overall-feedback">
+                                Overall feedback
+                                <textarea
+                                  rows={5}
+                                  maxLength={12000}
+                                  value={reviewFeedback}
+                                  onChange={(e) => {
+                                    setReviewFeedback(e.target.value);
+                                    setReviewDirty(true);
+                                  }}
+                                />
+                              </label>
+                            </fieldset>
+                            <div className="panel-footer">
+                              <span>
+                                {reviewDirty
+                                  ? "Review edits not yet applied"
+                                  : active.status === "reviewed"
+                                    ? "Review complete"
+                                    : "Your review is still needed"}
+                              </span>
+                              <button
+                                className="primary"
+                                disabled={!!busy}
+                                onClick={approveReview}
+                              >
+                                <CheckCheck size={17} /> Mark reviewed
+                              </button>
+                            </div>
+                            <p className="model-note">
+                              {active.result.model} ·{" "}
+                              {new Date(
+                                active.result.gradedAt,
+                              ).toLocaleString()}
+                              <br />
+                              Original suggested total:{" "}
+                              {total(active.result.scores)} /{" "}
+                              {possible(a.criteria)}. Your edits are stored
+                              separately.
+                            </p>
+                          </section>
+                        </>
+                      ) : (
+                        <section className="panel empty">
+                          <Sparkles size={32} />
+                          <h3>This submission hasn’t been graded.</h3>
+                          <p>
+                            {a.confirmed
+                              ? "Generate a rubric-based proposal or enter scores yourself."
+                              : "Confirm the rubric in Assignment & rubric first."}
+                          </p>
+                          <div className="actions">
+                            <button
+                              className="primary"
+                              disabled={!!busy || !aiReady || !a.confirmed}
+                              onClick={() => gradeBatch(active.id)}
+                            >
+                              Generate grade
+                            </button>
+                            <button
+                              className="secondary"
+                              disabled={!!busy || !a.confirmed}
+                              onClick={() => manualGrade(active)}
+                            >
+                              Grade manually
+                            </button>
+                          </div>
+                        </section>
+                      )}
+                      {active.result && (
+                        <button
+                          className="text-button"
+                          disabled={!!busy || !aiReady || !a.confirmed}
+                          onClick={() => gradeBatch(active.id)}
+                        >
+                          <Sparkles size={16} /> Generate a fresh proposal
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <section className="panel empty review-empty">
+                      <div className="review-empty-icon">
+                        <PencilLine size={35} />
+                      </div>
+                      <h2>Every grade deserves a closer look.</h2>
+                      <p>
+                        Select a student to see their submission, criterion
+                        scores, and feedback side by side.
+                      </p>
+                      <span className="muted">
+                        {reviewed} reviewed · {proposed} awaiting review
+                      </span>
+                    </section>
+                  )}
+                </section>
+              </div>
+            </>
+          )}
+          <footer>
+            <ShieldCheck size={15} /> A grading assistant, with you in control.
+            <span>Private workspace · No grades sent to students</span>
+          </footer>
+        </div>
+      </main>
+      {settings && (
+        <div
+          className="modal-backdrop"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setSettings(false);
+          }}
+        >
+          <section
+            className="modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="settings-title"
+          >
+            <div className="section-heading">
+              <h2 id="settings-title">Workspace settings</h2>
+              <button
+                className="icon"
+                autoFocus
+                aria-label="Close settings"
+                onClick={() => setSettings(false)}
+              >
+                <X />
+              </button>
+            </div>
+            <div className="settings-block">
+              <h3>Explore an example</h3>
+              <p>
+                Try the review workflow with fictional students and illustrative
+                grades.
+              </p>
+              <button
+                className="secondary"
+                disabled={!!busy}
+                onClick={() => {
+                  openAssignment(undefined, true);
+                  setSettings(false);
+                }}
+              >
+                Open example assignment
+              </button>
+            </div>
+            <div className="settings-block">
+              <h3>AI connection</h3>
+              <span className={"badge " + (aiReady ? "reviewed" : "error")}>
+                {aiReady ? "Connected" : "Not configured"}
+              </span>
+              <p>
+                {aiReady
+                  ? "Your server is connected to OpenAI. Grading sends rubric, instructions, exemplary work, and the extracted submission text to the grading service."
+                  : "The owner needs to configure the server-side OpenAI connection. API keys are never entered into or stored by this browser."}
+              </p>
+              <button
+                className="secondary"
+                onClick={async () => {
+                  try {
+                    const data = await api<WorkspacePayload>("/api/workspace");
+                    setAiReady(data.aiReady);
+                    setNotice(
+                      data.aiReady
+                        ? "AI connection is ready."
+                        : "AI connection is still pending.",
+                    );
+                  } catch (e) {
+                    setError((e as Error).message);
+                  }
+                }}
+              >
+                Check connection
+              </button>
+            </div>
+            <div className="settings-block">
+              <h3>Your data</h3>
+              <p>
+                Saved assignments are private to your sign-in. Uploaded files
+                are converted to text in your browser; saved text and grades are
+                stored in your workspace. Use Save changes before closing. Only
+                click Grade when you intend to send that text to the AI service.
+              </p>
+              <button
+                className="secondary"
+                onClick={() =>
+                  download(
+                    "assignment-backup.json",
+                    JSON.stringify(a, null, 2),
+                    "application/json",
+                  )
+                }
+              >
+                <Download size={16} /> Export assignment backup
+              </button>
+            </div>
+            <div className="settings-block danger-zone">
+              <h3>Delete this assignment</h3>
+              <p>Removes the saved rubric, submission text, and grades.</p>
+              <button
+                className="secondary danger"
+                disabled={!!busy}
+                onClick={deleteAssignment}
+              >
+                <Trash2 size={16} /> Delete assignment
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
