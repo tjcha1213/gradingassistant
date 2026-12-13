@@ -167,7 +167,7 @@ export function csvCell(value: unknown) {
   if (/^[\s]*[=+\-@]/.test(s)) s = "'" + s;
   return '"' + s.replaceAll('"', '""') + '"';
 }
-export function exportCSV(a: Assignment, includeDrafts = false) {
+export function exportCSV(a: Assignment, includeDrafts = false, includeUngraded = false) {
   const header = [
     "Student",
     "Student ID",
@@ -182,9 +182,10 @@ export function exportCSV(a: Assignment, includeDrafts = false) {
     "Instructor reference possible",
     "Instructor reference comment",
     "Rubric score before late deduction", "Late deduction", "Due at (UTC)", "Submitted at (UTC)", "Individual deadline (UTC)", "Lateness", "Chargeable late days", "Exemption", "Exemption note",
+    ...(includeUngraded ? ["Assignment", "Course / section", "Last graded at (UTC)", "Last grading error"] : []),
   ];
   const rows = a.submissions
-    .filter((s) => s.exemption === "excused" || s.result && (includeDrafts || s.status === "reviewed"))
+    .filter((s) => includeUngraded || s.exemption === "excused" || s.result && (includeDrafts || s.status === "reviewed"))
     .map((s) => {
       const scores = s.review ?? s.result?.scores ?? [];
       const raw = s.result ? total(scores) : null;
@@ -205,9 +206,10 @@ export function exportCSV(a: Assignment, includeDrafts = false) {
         s.instructorReference?.points ?? "",
         s.instructorReference?.maxPoints ?? "",
         s.instructorReference?.comment ?? "",
-        s.exemption === "excused" ? "" : raw ?? "", s.exemption === "excused" ? "" : timing.deduction,
+        s.exemption === "excused" ? "" : raw ?? "", s.exemption === "excused" || !s.result ? "" : timing.deduction,
         a.dueAt ?? "", s.submittedAt ?? "", s.extensionUntil ?? "", timing.status, timing.daysLate,
         s.exemption ?? "none", s.exemptionNote ?? "",
+        ...(includeUngraded ? [a.title, a.course, s.result?.gradedAt ?? "", s.error ?? ""] : []),
       ];
     });
   return (
@@ -227,4 +229,10 @@ export function applyGradingResult(submission: Submission, result: Result, crite
   const history = [...(submission.gradeHistory ?? [])];
   if (submission.result) history.push({ points: total(submission.result.scores), maxPoints: possible(criteria), gradedAt: submission.result.gradedAt, leniency: submission.result.leniency, run: run - 1 });
   return { ...submission, result, gradingRun: run, gradeHistory: history.slice(-20), status: "proposed", error: undefined, review: undefined, feedback: undefined };
+}
+
+
+export function assignmentCSVFilename(title: string) {
+  const safe = title.replace(/[<>:"/\\|?*\x00-\x1f]/g, "-").trim().replace(/\.+$/, "").slice(0, 100);
+  return `${safe || "assignment"}-grading-summary.csv`;
 }

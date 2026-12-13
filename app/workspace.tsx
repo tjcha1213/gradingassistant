@@ -36,6 +36,7 @@ import {
   validateRubric,
   validateScores,
   exportCSV,
+  assignmentCSVFilename,
   type Assignment,
   type SavedAssignment,
   type Submission,
@@ -572,6 +573,14 @@ export default function Workspace({ displayName }: { displayName: string }) {
     modifySubmission(s.id, (v) => ({ ...v, result, status: "proposed" }));
     selectSubmission(s.id);
   }
+  function downloadAssignmentSummary(assignment: Assignment) {
+    if (assignment.id === a?.id && reviewDirty) {
+      setError("Click Mark reviewed to apply your review edits before downloading this assignment's summary.");
+      return;
+    }
+    download(assignmentCSVFilename(assignment.title), exportCSV(assignment, true, true), "text/csv;charset=utf-8");
+    setNotice(`Downloaded grading summary for “${assignment.title}”. Includes all ${assignment.submissions.length} submissions; unreviewed grades are marked proposed and ungraded/excused scores are blank.`);
+  }
   async function renameAssignment(id: string, title: string) {
     const stored = saved.find(row => row.assignment.id === id);
     const current = a?.id === id;
@@ -830,6 +839,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                   <small>{current ? (dirty ? "Current assignment · Unsaved changes" : "Current assignment") : "Saved assignment"}</small>
                   <div className="assignment-card-actions">
                     <button className="secondary" disabled={!!busy} aria-label={`Edit assignment ${item.assignment.title}`} onClick={() => editAssignment(item)}><PencilLine size={15} /> Edit</button>
+                    <button className="secondary" disabled={!!busy} aria-label={`Download grading CSV for ${item.assignment.title}`} title="Includes all submissions, with draft grades labeled and ungraded scores left blank" onClick={() => downloadAssignmentSummary(item.assignment)}><Download size={15} /> Download grading CSV</button>
                     <button className="secondary danger" disabled={!!busy} aria-label={`Delete assignment ${item.assignment.title}`} onClick={() => void deleteAssignment(item)}><Trash2 size={15} /> Delete</button>
                   </div>
                 </article>;
