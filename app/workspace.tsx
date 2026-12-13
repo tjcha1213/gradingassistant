@@ -825,6 +825,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
               {[{ assignment: a, revision: revision.current }, ...saved.filter(row => row.assignment.id !== a.id)].map(item => {
                 const current = item.assignment.id === a.id;
                 return <article className={"assignment-card " + (current ? "current" : "")} key={item.assignment.id}>
+                  <button type="button" className="assignment-card-open" aria-label={`Open assignment ${item.assignment.title}`} aria-current={current ? "page" : undefined} disabled={!!busy} onClick={() => { if (current) setTab("setup"); else openAssignment(item); }} />
                   <h3><EditableAssignmentName title={item.assignment.title} disabled={!!busy} onSave={title => renameAssignment(item.assignment.id, title)} /></h3>
                   <p>{item.assignment.course || "No course / section"}</p>
                   <p>{item.assignment.submissions.length} submissions · {item.assignment.criteria.length} criteria</p>
