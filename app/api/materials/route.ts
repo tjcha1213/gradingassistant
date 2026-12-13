@@ -1,14 +1,16 @@
 import { z } from "zod";
-import { owner, body, failure } from "../../../lib/server";
+import { owner, body, failure, runtime } from "../../../lib/server";
 import { bundleSchema } from "../../../lib/materials";
 import { loadMaterial, saveMaterial } from "../../../lib/material-server";
+import { detectStudentName } from "../../../lib/student-name-reader";
 export async function POST(request: Request) {
   try {
     const user = await owner(request, true);
-    const { assignmentId, material } = z.object({ assignmentId: z.string().uuid(), material: bundleSchema }).parse(await body(request, 28000000));
+    const { assignmentId, material, identifyStudent } = z.object({ assignmentId: z.string().uuid(), material: bundleSchema, identifyStudent: z.boolean().optional() }).parse(await body(request, 28000000));
     const id = `${assignmentId}/${crypto.randomUUID()}`;
     await saveMaterial(user, id, material);
-    return Response.json({ id, name: material.name, kind: material.kind, images: material.images.length, links: material.links, warnings: material.warnings });
+    const studentName = identifyStudent ? await detectStudentName(material, runtime.OPENAI_API_KEY, runtime.OPENAI_MODEL) : undefined;
+    return Response.json({ studentName, id, name: material.name, kind: material.kind, images: material.images.length, links: material.links, warnings: material.warnings });
   } catch (e) { return failure(e); }
 }
 export async function GET(request: Request) {

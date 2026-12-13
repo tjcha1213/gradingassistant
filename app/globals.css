@@ -2001,3 +2001,5 @@ label,
 .submission-select input, .upload-list .submission-select input { width: 18px; height: 18px; margin: 0; accent-color: var(--green); }
 .instructor-reference { border-left: 4px solid #176448; }
 .reference-comment { white-space: pre-wrap; line-height: 1.6; }
+
+.name-detection-note { display: block; margin-top: 6px; line-height: 1.4; font-size: .8rem; color: var(--muted); }

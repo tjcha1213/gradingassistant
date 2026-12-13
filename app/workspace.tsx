@@ -48,6 +48,7 @@ import { prepareMaterial, dataUrl } from "../lib/material-files";
 import { MATERIAL_ACCEPT, type MaterialRef } from "../lib/materials";
 import MaterialPreview from "./material-preview";
 import { calibrationExamples } from "../lib/calibration";
+import { filenameStudentName, type DetectedStudentName } from "../lib/student-names";
 import { sampleAssignment } from "../lib/sample";
 type Tab = "setup" | "submissions" | "review";
 type WorkspacePayload = { assignments: SavedAssignment[]; aiReady: boolean };
@@ -289,7 +290,9 @@ export default function Workspace({ displayName }: { displayName: string }) {
         const isScreenshot = /\.(png|jpe?g|webp)$/i.test(file.name);
         const id = crypto.randomUUID();
         const bundle = await prepareMaterial(file);
-        const material = await post<MaterialRef>("/api/materials", { assignmentId: a.id, material: bundle });
+        setNotice(`Reading ${added.length + failures.length + 1} of ${batch.length}: ${file.name} — finding student name…`);
+        const material = await post<MaterialRef & { studentName?: DetectedStudentName }>("/api/materials", { assignmentId: a.id, material: bundle, identifyStudent: true });
+        const detectedName = material.studentName ?? filenameStudentName(file.name);
         let text = bundle.text;
         if (isScreenshot) {
           if (file.size > 10 * 1024 * 1024) throw new Error("Screenshot exceeds the 10 MB limit.");
@@ -303,7 +306,9 @@ export default function Workspace({ displayName }: { displayName: string }) {
           material,
           id,
           ...(isScreenshot ? { sourceKind: "screenshot" as const, extractionReviewed: false } : {}),
-          name: file.name.replace(/\.[^.]+$/, "").replace(/[_-]/g, " "),
+          name: detectedName.name,
+          nameSource: detectedName.source,
+          nameDetectionNote: detectedName.note,
           studentId: "",
           filename: file.name,
           text,
@@ -1436,8 +1441,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                 <div>
                   <h3>Files ready for your review</h3>
                   <p className="muted">
-                    Names come from filenames. Verify names and enrolled student
-                    IDs below.
+                    When AI is connected, uploads are read to find the student’s name. First_Last filenames are the fallback. Verify the detected name and enrolled student ID below.
                   </p>
                 </div>
                 <span className="badge neutral">
@@ -1465,14 +1469,18 @@ export default function Workspace({ displayName }: { displayName: string }) {
                           aria-label={`Student name for ${s.filename}`}
                           disabled={!!busy}
                           value={s.name}
+                          placeholder="First_Last"
                           maxLength={160}
                           onChange={(e) =>
                             modifySubmission(s.id, (v) => ({
                               ...v,
                               name: e.target.value,
+                              nameSource: "manual",
+                              nameDetectionNote: "",
                             }))
                           }
                         />
+                        {s.nameDetectionNote && <small className="name-detection-note">{s.nameDetectionNote}</small>}
                       </label>
                       <label>
                         Student ID

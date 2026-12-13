@@ -24,6 +24,8 @@ export const resultSchema = z.object({
 export const submissionSchema = z.object({
   id: z.string().min(1).max(80),
   name: z.string().max(160),
+  nameSource: z.enum(["document", "filename", "unknown", "manual"]).optional(),
+  nameDetectionNote: z.string().max(500).optional(),
   studentId: z.string().max(100),
   filename: z.string().max(250),
   material: materialRefSchema.optional(),
