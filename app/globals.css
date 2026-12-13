@@ -1985,3 +1985,11 @@ label,
 .screenshot-review summary { cursor: pointer; padding: 10px 0; }
 .rubric-image-scroll { max-width: 100%; max-height: 600px; overflow: auto; border: 1px solid #ccd8d1; }
 .rubric-image-scroll img { max-width: none; }
+
+.material-preview { display: grid; gap: 12px; padding: 18px; margin: 16px 0; border: 1px solid #ccd8d1; border-radius: 12px; min-width: 0; background: #fff; }
+.material-preview a, .source-coverage a { color: #176448; overflow-wrap: anywhere; text-decoration: underline; }
+.material-preview summary, .source-coverage summary { cursor: pointer; font-weight: 600; }
+.material-preview li, .source-coverage li { margin: 10px 0; line-height: 1.5; font-size: .9rem; }
+.material-images { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+.material-images img { width: 100%; max-height: 300px; object-fit: contain; }
+.source-coverage { border: 1px solid #ccd8d1; padding: 16px; border-radius: 10px; margin: 16px 0; }

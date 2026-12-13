@@ -168,3 +168,27 @@ test("screenshot submissions require explicit transcription review; existing tex
   assert.equal(imageInputSchema.parse({ image: "data:image/png;base64,AAAA" }).purpose, "rubric");
   assert(!imageInputSchema.safeParse({ image: "data:image/png;base64,AAAA", purpose: "grade" }).success);
 });
+
+import { publicUrl, extractLinks, materialContent, bundleSchema } from "../lib/materials.ts";
+test("only public HTTP links are eligible; private and active URLs are excluded", () => {
+  for (const url of ["file:///etc/passwd", "javascript:alert(1)", "http://127.0.0.1/a", "http://2130706433", "http://[::1]", "http://foo.local/x", "https://user:password@example.com/"]) assert.equal(publicUrl(url), null);
+  assert.equal(publicUrl("https://example.com/work#page"), "https://example.com/work");
+  assert.deepEqual(extractLinks("Read https://example.com/work. Again https://example.com/work"), ["https://example.com/work"]);
+});
+test("multimodal context sends original PDF/image and labels all embedded visuals by role", () => {
+  const doc = { name: "work.pdf", kind: "pdf", original: "data:application/pdf;base64,AAAA", text: "Student text", links: [], warnings: [], images: [] };
+  assert(bundleSchema.safeParse(doc).success);
+  const pdf = materialContent(doc, "STUDENT SUBMISSION");
+  assert.equal(pdf[1].type, "input_file"); assert.equal(pdf[1].detail, "high"); assert.equal(pdf[1].file_data, doc.original);
+  const example = materialContent({ ...doc, name: "example.docx", kind: "document", images: [{ label: "word/media/image1.png", data: "data:image/png;base64,AAAA" }] }, "EXEMPLARY WORK");
+  assert(example[1].text.includes("EXEMPLARY WORK")); assert.equal(example[2].type, "input_image");
+  const image = materialContent({ ...doc, kind: "image", original: "data:image/png;base64,AAAA" }, "STUDENT SUBMISSION");
+  assert.equal(image[1].type, "input_image");
+});
+
+test("rendered PDF pages are explicit vision inputs instead of relying on native PDF extraction", () => {
+  const parts = materialContent({ name: "scan.pdf", kind: "pdf", original: "data:application/pdf;base64,AAAA", text: "", links: [], warnings: [], images: [{ label: "Page 1", data: "data:image/jpeg;base64,AAAA" }] }, "STUDENT SUBMISSION");
+  assert(parts.some(p => p.type === "input_image"));
+  assert(!parts.some(p => p.type === "input_file"));
+  assert(parts.some(p => p.type === "input_text" && p.text.includes("Page 1")));
+});

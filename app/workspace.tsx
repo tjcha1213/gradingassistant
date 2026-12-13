@@ -43,6 +43,9 @@ import {
 } from "../lib/grading";
 import { ACCEPT, extractFile } from "../lib/files";
 import { IMAGE_ACCEPT, rubricImageText } from "../lib/rubric-image";
+import { prepareMaterial, dataUrl } from "../lib/material-files";
+import { MATERIAL_ACCEPT, type MaterialRef } from "../lib/materials";
+import MaterialPreview from "./material-preview";
 import { sampleAssignment } from "../lib/sample";
 type Tab = "setup" | "submissions" | "review";
 type WorkspacePayload = { assignments: SavedAssignment[]; aiReady: boolean };
@@ -215,13 +218,16 @@ export default function Workspace({ displayName }: { displayName: string }) {
     setBusy("Reading file");
     setError("");
     try {
+      const bundle = await prepareMaterial(file);
+      const material = await post<MaterialRef>("/api/materials", { assignmentId: a!.id, material: bundle });
+      change(v => ({ ...v, [key === "rubricSource" ? "rubricMaterial" : "exemplarMaterial"]: material, [key]: bundle.text }));
       if (key === "rubricSource" && /\.(png|jpe?g|webp)$/i.test(file.name)) {
         if (file.size > 10 * 1024 * 1024) throw new Error("Screenshot exceeds the 10 MB limit.");
         const url = await new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
           reader.onload = () => resolve(String(reader.result));
           reader.onerror = () => reject(new Error("Could not read this screenshot."));
-          reader.readAsDataURL(file);
+          reader.readAsDataURL(file!);
         });
         if (!/^data:image\/(png|jpeg|webp);base64,/.test(url)) throw new Error("Use a PNG, JPEG or WebP screenshot.");
         const img = new Image();
@@ -231,7 +237,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
         setNotice("Screenshot ready. Click Read screenshot, then compare every criterion and score with the image.");
         return;
       }
-      const text = await extractFile(file);
+      const text = bundle.text;
       if (key === "rubricSource") setRubricImage(null);
       change((v) => ({ ...v, [key]: text }));
       setNotice(`${file.name} is ready. Review the extracted text below.`);
@@ -278,7 +284,9 @@ export default function Workspace({ displayName }: { displayName: string }) {
       try {
         const isScreenshot = /\.(png|jpe?g|webp)$/i.test(file.name);
         const id = crypto.randomUUID();
-        let text = "";
+        const bundle = await prepareMaterial(file);
+        const material = await post<MaterialRef>("/api/materials", { assignmentId: a.id, material: bundle });
+        let text = bundle.text;
         if (isScreenshot) {
           if (file.size > 10 * 1024 * 1024) throw new Error("Screenshot exceeds the 10 MB limit.");
           if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) throw new Error("Use PNG, JPEG or WebP screenshots.");
@@ -286,8 +294,9 @@ export default function Workspace({ displayName }: { displayName: string }) {
           const img = new Image(); img.src = url;
           try { await img.decode(); } catch { URL.revokeObjectURL(url); throw new Error("This image is damaged or unsupported."); }
           studentImages.current.set(id, { file, url });
-        } else text = await extractFile(file);
+        }
         added.push({
+          material,
           id,
           ...(isScreenshot ? { sourceKind: "screenshot" as const, extractionReviewed: false } : {}),
           name: file.name.replace(/\.[^.]+$/, "").replace(/[_-]/g, " "),
@@ -310,16 +319,22 @@ export default function Workspace({ displayName }: { displayName: string }) {
   }
   async function readStudentScreenshots(only?: string) {
     if (!a || busy) return;
-    const queue = a.submissions.filter(s => s.sourceKind === "screenshot" && (only ? s.id === only : !s.text) && studentImages.current.has(s.id));
+    const queue = a.submissions.filter(s => s.sourceKind === "screenshot" && (only ? s.id === only : !s.text) && (studentImages.current.has(s.id) || !!s.material));
     setBusy("Reading submission screenshots"); setError("");
     const failures: string[] = [];
     for (const [i, s] of queue.entries()) {
       setNotice(`Reading ${i + 1} of ${queue.length}: ${s.filename}`);
       try {
-        const file = studentImages.current.get(s.id)!.file;
-        const image = await new Promise<string>((resolve, reject) => {
+        const file = studentImages.current.get(s.id)?.file;
+        let savedImage: Blob | undefined;
+        if (!file && s.material) {
+          const response = await fetch(`/api/materials?id=${encodeURIComponent(s.material.id)}&asset=original`);
+          if (!response.ok) throw new Error("Could not load the saved original image.");
+          savedImage = await response.blob();
+        }
+        const image = savedImage ? await dataUrl(savedImage) : await new Promise<string>((resolve, reject) => {
           const reader = new FileReader(); reader.onload = () => resolve(String(reader.result));
-          reader.onerror = () => reject(new Error("Could not read image.")); reader.readAsDataURL(file);
+          reader.onerror = () => reject(new Error("Could not read image.")); reader.readAsDataURL(file!);
         });
         const result = await post<{ text: string; warnings: string[] }>("/api/rubric-image", { image, purpose: "submission" });
         modifySubmission(s.id, v => ({ ...v, text: result.text, extractionWarnings: result.warnings, extractionReviewed: false, result: undefined, review: undefined, feedback: undefined, error: undefined, status: "ready" }));
@@ -329,6 +344,18 @@ export default function Workspace({ displayName }: { displayName: string }) {
     }
     setBusy(""); setNotice("Compare each transcription with its screenshot and confirm it before grading. Save changes to retain the text.");
     if (failures.length) setError(failures.join("\n"));
+  }
+  async function replaceOriginal(file: File, submission: Submission) {
+    if (!a || busy) return;
+    if (submission.result && !window.confirm("Replacing the original clears this submission’s grade and review edits. Continue?")) return;
+    setBusy("Reading original file"); setError("");
+    try {
+      const bundle = await prepareMaterial(file);
+      const material = await post<MaterialRef>("/api/materials", { assignmentId: a.id, material: bundle });
+      modifySubmission(submission.id, v => ({ ...v, material, filename: file.name, text: bundle.text, sourceKind: bundle.kind === "image" ? "screenshot" : undefined, extractionReviewed: false, extractionWarnings: [], result: undefined, review: undefined, feedback: undefined, error: undefined, status: "ready" }));
+      const previous = studentImages.current.get(submission.id); if (previous) URL.revokeObjectURL(previous.url); studentImages.current.delete(submission.id);
+      setNotice("Original attached. Review the file and save changes before grading.");
+    } catch (e) { setError((e as Error).message); } finally { setBusy(""); }
   }
   async function draftRubric() {
     if (!a) return;
@@ -340,6 +367,8 @@ export default function Workspace({ displayName }: { displayName: string }) {
         instructions: a.instructions,
         source: a.rubricSource,
         exemplar: a.exemplar,
+        rubricMaterialId: a.rubricMaterial?.id,
+        exemplarMaterialId: a.exemplarMaterial?.id,
       });
       change((v) => ({ ...v, criteria: data.criteria, confirmed: false }));
       setNotice(
@@ -432,6 +461,9 @@ export default function Workspace({ displayName }: { displayName: string }) {
               criteria: current.criteria,
               exemplar: current.exemplar,
               text: item.text,
+              materialId: item.material?.id,
+              rubricMaterialId: current.rubricMaterial?.id,
+              exemplarMaterialId: current.exemplarMaterial?.id,
             },
             controller.current.signal,
           )) as Result;
@@ -965,10 +997,10 @@ export default function Workspace({ displayName }: { displayName: string }) {
                           >
                             <Upload size={24} />
                             <strong>Click to upload or drop a file</strong>
-                            <span>{key === "rubricSource" ? "PNG, JPG, WebP screenshots; PDF, DOCX, TXT, MD" : "PDF, DOCX, TXT, MD"} · up to 10 MB</span>
+                            <span>PDF, DOCX, PPTX, XLSX, images, text, HTML or code · up to 10 MB</span>
                             <input
                               type="file"
-                              accept={key === "rubricSource" ? `${ACCEPT},${IMAGE_ACCEPT}` : ACCEPT}
+                              accept={MATERIAL_ACCEPT}
                               aria-label={`Upload ${title.toLowerCase()}`}
                               onChange={(e) => {
                                 if (e.target.files?.[0])
@@ -988,9 +1020,10 @@ export default function Workspace({ displayName }: { displayName: string }) {
                               </details>
                               <button type="button" className="primary" disabled={!!busy || !aiReady} onClick={() => void readRubricScreenshot()}>Read screenshot</button>
                               <button type="button" onClick={() => setRubricImage(null)}>Remove screenshot</button>
-                              <p>{aiReady ? "Reading replaces the source text below. Check every row, level and score after reading." : "AI connection required to read screenshots automatically. You can transcribe the image below for now."} The image preview lasts for this session; extracted text is included when you save.</p>
+                              <p>{aiReady ? "Reading replaces the source text below. Check every row, level and score after reading." : "AI connection required to read screenshots automatically. You can transcribe the image below for now."} The original image is stored privately; save the assignment to retain its file reference and extracted text.</p>
                             </div>
                           )}
+                          {(key === "rubricSource" ? a.rubricMaterial : a.exemplarMaterial) && <MaterialPreview key={(key === "rubricSource" ? a.rubricMaterial : a.exemplarMaterial)!.id} material={(key === "rubricSource" ? a.rubricMaterial : a.exemplarMaterial)!} aiReady={aiReady} disabled={!!busy} />}
                           <label className="small-label">
                             {help}
                             <textarea
@@ -1011,7 +1044,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                         className="primary"
                         disabled={
                           !aiReady ||
-                          (!a.rubricSource.trim() && !a.exemplar.trim())
+                          (!a.rubricSource.trim() && !a.exemplar.trim() && !a.rubricMaterial && !a.exemplarMaterial)
                         }
                         onClick={draftRubric}
                       >
@@ -1204,7 +1237,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                   <ShieldCheck size={20} />
                   <p>
                     Only you can access this workspace. AI grading sends the
-                    grading materials and extracted submission text to OpenAI.
+                    rubrics, exemplary work, original submission files, visual content and attached public links to OpenAI.
                   </p>
                 </div>
               </aside>
@@ -1266,7 +1299,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                   ref={uploadRef}
                   type="file"
                   multiple
-                  accept={`${ACCEPT},${IMAGE_ACCEPT}`}
+                  accept={MATERIAL_ACCEPT}
                   aria-label="Upload student submissions"
                   disabled={!!busy}
                   onChange={(e) => {
@@ -1275,7 +1308,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                   }}
                 />
                 <span className="muted">
-                  PNG, JPG, WebP, PDF, DOCX, TXT, MD · 10 MB per file · Text-based PDFs, up to 40 pages. Each file is one submission; combine multiple pages into one document. Screenshots need transcription review before grading.
+                  PDF (including scans), DOCX, PPTX, XLSX, PNG, JPG, WebP, text, CSV, HTML or code · 10 MB per file · PDFs up to 40 pages. Each file is one submission; combine multiple pages into one document. Review screenshots before grading. Original files, extracted images and attached links are included alongside the rubric and exemplary work.
                 </span>
                 <button
                   className="text-button"
@@ -1355,8 +1388,8 @@ export default function Workspace({ displayName }: { displayName: string }) {
                 </form>
               )}
               {a.submissions.some(s => s.sourceKind === "screenshot") && <div className="inline-note">
-                <span>Screenshots: read, check the transcription, then confirm it in individual review. Images are sent to OpenAI for reading; previews last only this session. Saved transcriptions and review notes remain available.</span>
-                <button className="secondary" disabled={!!busy || !aiReady || !a.submissions.some(s => s.sourceKind === "screenshot" && !s.text && studentImages.current.has(s.id))} onClick={() => void readStudentScreenshots()}>Read pending screenshots</button>
+                <span>Screenshots: review the saved original and optionally read a transcription, then confirm in individual review. Images are sent to OpenAI for reading; original files are saved privately and available after refresh. Older uploads without an original must be uploaded again for visual grading.</span>
+                <button className="secondary" disabled={!!busy || !aiReady || !a.submissions.some(s => s.sourceKind === "screenshot" && !s.text && (studentImages.current.has(s.id) || !!s.material))} onClick={() => void readStudentScreenshots()}>Read pending screenshots</button>
                 {!aiReady && <span>AI connection required for automatic recognition. You can enter a transcription manually.</span>}
               </div>}
               <div className="list-heading">
@@ -1615,6 +1648,13 @@ export default function Workspace({ displayName }: { displayName: string }) {
                           <p>{active.error}</p>
                         </div>
                       )}
+                      <div className="panel">
+                        {!active.material && <p>Only extracted text is available for this older submission. Attach the original to include its images and linked work.</p>}
+                        <label className="small-label">{active.material ? "Replace original file" : "Attach original file"}
+                          <input type="file" accept={MATERIAL_ACCEPT} disabled={!!busy} aria-label="Attach or replace student original" onChange={e => { if (e.target.files?.[0]) void replaceOriginal(e.target.files[0], active); e.target.value = ""; }} />
+                        </label>
+                      </div>
+                      {active.material && <MaterialPreview key={active.material.id} material={active.material} aiReady={aiReady} disabled={!!busy} />}
                       <details
                         className="panel submission-text"
                         open={!active.result}
@@ -1626,20 +1666,21 @@ export default function Workspace({ displayName }: { displayName: string }) {
                           </span>
                         </summary>
                         {active.sourceKind === "screenshot" ? <div className="screenshot-review">
-                          {studentImages.current.has(active.id) ? <>
+                          {!active.material && studentImages.current.has(active.id) ? <>
                             <img className="rubric-thumbnail" src={studentImages.current.get(active.id)!.url} alt={`Submission screenshot for ${active.name}`} />
                             <details><summary>Inspect at original size</summary><div className="rubric-image-scroll"><img src={studentImages.current.get(active.id)!.url} alt="Full resolution student submission" /></div></details>
                             {!active.text && <button className="secondary" disabled={!!busy || !aiReady} onClick={() => void readStudentScreenshots(active.id)}>Read submission screenshot</button>}
-                          </> : <p>Image preview is no longer available after refresh. Refer to the original screenshot when reviewing the saved transcription.</p>}
+                          </> : !active.material ? <p>Image preview is no longer available. Upload the original again for visual grading, or review the saved transcription against your local copy.</p> : null}
+                          {active.material && !active.text && <button type="button" className="secondary" disabled={!!busy || !aiReady} onClick={() => void readStudentScreenshots(active.id)}>Read submission screenshot</button>}
                           {!!active.extractionWarnings?.length && <div className="alert error"><div><strong>Check these details against the original:</strong><ul>{active.extractionWarnings.map((w, i) => <li key={i}>{w}</li>)}</ul></div></div>}
                           <label>Submission transcription
                             <textarea rows={12} maxLength={60000} value={active.text} disabled={!!busy || !!active.result} onChange={e => modifySubmission(active.id, v => ({ ...v, text: e.target.value, extractionReviewed: false }))} placeholder="Read the screenshot or enter its exact text here. Preserve the student's wording and mistakes." />
                           </label>
-                          {!active.result && <label><input type="checkbox" checked={!!active.extractionReviewed} disabled={!!busy || active.text.trim().length < 20} onChange={e => modifySubmission(active.id, v => ({ ...v, extractionReviewed: e.target.checked }))} /> I checked this transcription against the screenshot and resolved unclear details.</label>}
+                          {!active.result && <label><input type="checkbox" checked={!!active.extractionReviewed} disabled={!!busy || (!active.material && active.text.trim().length < 20)} onChange={e => modifySubmission(active.id, v => ({ ...v, extractionReviewed: e.target.checked }))} /> I reviewed the original screenshot and any transcription, and checked unclear details. The grader will also see the saved original image.</label>}
                           {active.result && <p>Transcription is locked because this submission has a grade.</p>}
                         </div> : <pre>{active.text}</pre>}
                         <p className="muted">
-                          Grading uses the reviewed text. For screenshots, check equations, handwriting and visual descriptions against the original; unreadable details must not count as student mistakes.
+                          Grading compares the saved original, embedded visual content, readable linked material and this text against the rubric and exemplary work. Check source coverage below: inaccessible content must not count as a student mistake.
                         </p>
                       </details>
                       {active.result ? (
@@ -1657,6 +1698,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                                 <span> / {possible(a.criteria)}</span>
                               </div>
                             </div>
+                            {!!active.result.sources?.length && <details className="source-coverage" open><summary>Sources used and reading limitations</summary><ul>{active.result.sources.map((source, i) => <li key={i}><strong>{source.status}: </strong>{source.url ? <a href={source.url} target="_blank" rel="noreferrer">{source.label}</a> : source.label}<p>{source.detail}</p></li>)}</ul></details>}
                             {active.result.flags.length > 0 && (
                               <div className="flags">
                                 <AlertCircle size={18} />
@@ -1893,7 +1935,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
               </span>
               <p>
                 {aiReady
-                  ? "Your server is connected to OpenAI. Grading sends rubric, instructions, exemplary work, and the extracted submission text to the grading service."
+                  ? "Your server is connected to OpenAI. Grading sends the rubric, instructions, exemplary work, original files, embedded visuals and public links to OpenAI. Original files are stored privately for review."
                   : "The owner needs to configure the server-side OpenAI connection. API keys are never entered into or stored by this browser."}
               </p>
               <button

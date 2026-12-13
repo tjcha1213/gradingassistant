@@ -86,6 +86,14 @@ export async function DELETE(request: Request) {
     await runtime.DB.prepare("DELETE FROM assignments WHERE id=? AND owner=?")
       .bind(id, user)
       .run();
+    if (runtime.BUCKET) {
+      let cursor: string | undefined;
+      do {
+        const listed = await runtime.BUCKET.list({ prefix: `${user}/${id}/`, cursor });
+        if (listed.objects.length) await runtime.BUCKET.delete(listed.objects.map(o => o.key));
+        cursor = listed.truncated ? listed.cursor : undefined;
+      } while (cursor);
+    }
     return Response.json({ ok: true });
   } catch (e) {
     return failure(e);

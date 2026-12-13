@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { getChatGPTUser } from "../app/chatgpt-auth";
 export const runtime = env as unknown as {
   DB: D1Database;
+  BUCKET: R2Bucket;
   OPENAI_API_KEY?: string;
   OPENAI_MODEL?: string;
 };

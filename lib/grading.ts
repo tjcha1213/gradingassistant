@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { materialRefSchema, sourceSchema } from "./materials.ts";
 export const criterionSchema = z.object({
   id: z.string().min(1).max(80),
   name: z.string().min(1).max(160),
@@ -17,12 +18,14 @@ export const resultSchema = z.object({
   flags: z.array(z.string().max(1000)).max(20),
   model: z.string(),
   gradedAt: z.string(),
+  sources: z.array(sourceSchema).max(200).optional(),
 });
 export const submissionSchema = z.object({
   id: z.string().min(1).max(80),
   name: z.string().max(160),
   studentId: z.string().max(100),
   filename: z.string().max(250),
+  material: materialRefSchema.optional(),
   sourceKind: z.literal("screenshot").optional(),
   extractionReviewed: z.boolean().optional(),
   extractionWarnings: z.array(z.string().max(500)).max(10).optional(),
@@ -39,6 +42,8 @@ export const assignmentSchema = z.object({
   course: z.string().max(160),
   instructions: z.string().max(16000),
   rubricSource: z.string().max(60000),
+  rubricMaterial: materialRefSchema.optional(),
+  exemplarMaterial: materialRefSchema.optional(),
   exemplar: z.string().max(60000),
   confirmed: z.boolean(),
   criteria: z.array(criterionSchema).max(20),
@@ -164,5 +169,5 @@ export function exportCSV(a: Assignment, includeDrafts = false) {
 }
 
 export function canGradeSubmission(s: Submission) {
-  return s.text.trim().length >= 20 && (s.sourceKind !== "screenshot" || s.extractionReviewed === true);
+  return (!!s.material || s.text.trim().length >= 20) && (s.sourceKind !== "screenshot" || s.extractionReviewed === true);
 }
