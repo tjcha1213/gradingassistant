@@ -1,3 +1,4 @@
+import { timestampSchema, latePolicySchema, lateness } from "./lateness.ts";
 import { leniencySchema } from "./leniency.ts";
 import { z } from "zod";
 import { materialRefSchema, sourceSchema } from "./materials.ts";
@@ -24,6 +25,10 @@ export const resultSchema = z.object({
   calibrationCount: z.number().int().min(0).max(4).optional(),
 });
 export const submissionSchema = z.object({
+  submittedAt: timestampSchema.optional(),
+  extensionUntil: timestampSchema.optional(),
+  exemption: z.enum(["none", "late_penalty", "excused"]).optional(),
+  exemptionNote: z.string().max(2000).optional(),
   id: z.string().min(1).max(80),
   name: z.string().max(160),
   nameSource: z.enum(["document", "filename", "unknown", "manual"]).optional(),
@@ -61,6 +66,8 @@ export const perfectExampleSchema = z.object({
 }).refine(v => !!v.material || v.text.trim().length >= 20, "Provide an original file or at least 20 characters of exemplary work.");
 export type PerfectExample = z.infer<typeof perfectExampleSchema>;
 export const assignmentSchema = z.object({
+  dueAt: timestampSchema.optional(),
+  latePolicy: latePolicySchema.optional(),
   leniency: leniencySchema.optional(),
   id: z.string().min(1).max(80),
   title: z.string().min(1).max(200),
@@ -174,27 +181,33 @@ export function exportCSV(a: Assignment, includeDrafts = false) {
     "Instructor reference score",
     "Instructor reference possible",
     "Instructor reference comment",
+    "Rubric score before late deduction", "Late deduction", "Due at (UTC)", "Submitted at (UTC)", "Individual deadline (UTC)", "Lateness", "Chargeable late days", "Exemption", "Exemption note",
   ];
   const rows = a.submissions
-    .filter((s) => s.result && (includeDrafts || s.status === "reviewed"))
+    .filter((s) => s.exemption === "excused" || s.result && (includeDrafts || s.status === "reviewed"))
     .map((s) => {
-      const scores = s.review ?? s.result!.scores;
-      const n = total(scores);
+      const scores = s.review ?? s.result?.scores ?? [];
+      const raw = s.result ? total(scores) : null;
+      const timing = lateness(a, s, raw, possible(a.criteria));
+      const n = timing.adjustedScore;
       return [
         s.name,
         s.studentId,
         s.filename,
-        s.status,
-        n,
+        s.exemption === "excused" ? "excused" : s.status,
+        n ?? "",
         possible(a.criteria),
-        ((n / possible(a.criteria)) * 100).toFixed(1),
+        n === null ? "" : ((n / possible(a.criteria)) * 100).toFixed(1),
         ...a.criteria.map(
-          (c) => scores.find((s) => s.criterionId === c.id)!.points,
+          (c) => s.exemption === "excused" ? "" : scores.find((score) => score.criterionId === c.id)?.points ?? "",
         ),
-        s.feedback ?? s.result!.summary,
+        s.exemption === "excused" ? "Excused" : s.feedback ?? s.result?.summary ?? "",
         s.instructorReference?.points ?? "",
         s.instructorReference?.maxPoints ?? "",
         s.instructorReference?.comment ?? "",
+        s.exemption === "excused" ? "" : raw ?? "", s.exemption === "excused" ? "" : timing.deduction,
+        a.dueAt ?? "", s.submittedAt ?? "", s.extensionUntil ?? "", timing.status, timing.daysLate,
+        s.exemption ?? "none", s.exemptionNote ?? "",
       ];
     });
   return (
@@ -204,7 +217,7 @@ export function exportCSV(a: Assignment, includeDrafts = false) {
 }
 
 export function canGradeSubmission(s: Submission) {
-  return (!!s.material || s.text.trim().length >= 20) && (s.sourceKind !== "screenshot" || s.extractionReviewed === true);
+  return s.exemption !== "excused" && (!!s.material || s.text.trim().length >= 20) && (s.sourceKind !== "screenshot" || s.extractionReviewed === true);
 }
 
 

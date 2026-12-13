@@ -47,6 +47,8 @@ import { ACCEPT, extractFile } from "../lib/files";
 import { IMAGE_ACCEPT, rubricImageText } from "../lib/rubric-image";
 import { prepareMaterial, dataUrl } from "../lib/material-files";
 import { MATERIAL_ACCEPT, type MaterialRef } from "../lib/materials";
+import { DeadlineControl, SubmissionTiming } from "./deadline-control";
+import { lateness } from "../lib/lateness";
 import EditableAssignmentName from "./editable-assignment-name";
 import LeniencyControl from "./leniency-control";
 import LatestGrade from "./latest-grade";
@@ -471,6 +473,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
             {
               action: "grade",
               submissionId: item.id,
+              exemption: item.exemption,
               leniency: current.leniency,
               calibrationMode: current.calibrationMode ?? "automatic",
               calibrationSourceId: current.calibrationSourceId,
@@ -528,7 +531,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
     }
   }
   function approveReview() {
-    if (!a || !active?.result) return;
+    if (!a || !active?.result || active.exemption === "excused") return;
     try {
       validateScores(reviewScores, a.criteria);
       const next = {
@@ -632,11 +635,11 @@ export default function Workspace({ displayName }: { displayName: string }) {
         <button onClick={() => location.reload()}>Try again</button>
       </div>
     );
-  const reviewed = a.submissions.filter((s) => s.status === "reviewed").length,
-    proposed = a.submissions.filter((s) => s.status === "proposed").length;
+  const reviewed = a.submissions.filter((s) => s.exemption !== "excused" && s.status === "reviewed").length,
+    proposed = a.submissions.filter((s) => s.exemption !== "excused" && s.status === "proposed").length;
   const visible = a.submissions.filter(
     (s) =>
-      (filter === "all" || s.status === filter) &&
+      (filter === "all" || (s.exemption === "excused" ? filter === "excused" : s.status === filter)) &&
       `${s.name} ${s.studentId} ${s.filename}`
         .toLowerCase()
         .includes(query.toLowerCase()),
@@ -1271,6 +1274,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                   <p>Remove the uploaded or pasted general example from this assignment.</p>
                   <button disabled={!!busy} onClick={() => change(v => ({ ...v, exemplar: "", exemplarMaterial: undefined }))}>Remove general example</button>
                 </section>}
+                <DeadlineControl assignment={a} disabled={!!busy} onChange={patch => change(v => ({ ...v, ...patch }))} />
                 <LeniencyControl value={a.leniency} disabled={!!busy} onChange={leniency => change(v => ({ ...v, leniency }))} />
                 <PerfectExamples key={a.id} assignment={a} busy={!!busy} aiReady={aiReady} onChange={examples => change(v => v.id === a.id ? { ...v, perfectExamples: examples } : v)} />
                 <section className="panel instructor-reference">
@@ -1565,7 +1569,8 @@ export default function Workspace({ displayName }: { displayName: string }) {
                       >
                         Review submission
                       </button>
-                      {s.result && <LatestGrade submission={s} criteria={a.criteria} compact />}
+                      <SubmissionTiming assignment={a} submission={s} disabled={!!busy} onChange={patch => modifySubmission(s.id, value => ({ ...value, ...patch }))} />
+                      {s.result && <LatestGrade submission={s} criteria={a.criteria} timingAssignment={a} compact />}
                       {s.result && <button className="secondary" disabled={!!busy || !aiReady || !a.confirmed || !canGradeSubmission(s)} aria-label={`Regrade ${s.name || s.filename}`} onClick={() => void gradeBatch(s.id)}><RotateCcw size={15} /> Regrade</button>}
                       <button
                         className="icon danger"
@@ -1641,7 +1646,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                   value={filter}
                   onChange={(e) => setFilter(e.target.value)}
                 >
-                  <option value="all">All submissions</option>
+                  <option value="all">All submissions</option><option value="excused">Excused</option>
                   {Object.entries(statusLabel).map(([key, label]) => (
                     <option key={key} value={key}>
                       {label}
@@ -1680,7 +1685,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                   />{" "}
                   Include unreviewed drafts in export
                 </label>
-                <span>Default export: reviewed grades only.</span>
+                <span>Default export: reviewed grades and excused records.</span>
               </div>
               <div className="review-layout">
                 <section className="panel student-list">
@@ -1710,14 +1715,15 @@ export default function Workspace({ displayName }: { displayName: string }) {
                         <span className="student-info">
                           <strong>{s.name || s.filename}</strong>
                           <small>{s.studentId || s.filename}</small>
+                          <small>{lateness(a, s).status}</small>
                           {s.result && <small>Latest AI grade · {new Date(s.result.gradedAt).toLocaleString()}</small>}
                           <span className={"badge " + s.status}>
-                            {statusLabel[s.status]}
+                            {s.exemption === "excused" ? "Excused" : statusLabel[s.status]}
                           </span>
                         </span>
                         <span className="student-score">
-                          {s.result ? total(s.result.scores) : "—"}
-                          {s.result && <small>/{possible(a.criteria)}</small>}
+                          {s.exemption === "excused" ? "Excused" : s.result ? lateness(a, s, total(s.review ?? s.result.scores), possible(a.criteria)).adjustedScore ?? "Pending" : "—"}
+                          {s.result && s.exemption !== "excused" && <small>/{possible(a.criteria)}</small>}
                         </span>
                       </button>
                       </div>
@@ -1752,11 +1758,12 @@ export default function Workspace({ displayName }: { displayName: string }) {
                           </p>
                         </div>
                         <span className={"badge " + active.status}>
-                          {statusLabel[active.status]}
+                          {active.exemption === "excused" ? "Excused" : statusLabel[active.status]}
                         </span>
                         {active.result && <button className="secondary" disabled={!!busy || !aiReady || !a.confirmed || !canGradeSubmission(active)} onClick={() => void gradeBatch(active.id)}><RotateCcw size={16} /> Regrade submission</button>}
                       </div>
-                      <LatestGrade submission={active} criteria={a.criteria} />
+                      <SubmissionTiming assignment={a} submission={active} disabled={!!busy} onChange={patch => modifySubmission(active.id, value => ({ ...value, ...patch }))} />
+                      <LatestGrade submission={active} criteria={a.criteria} timingAssignment={a} />
                       {active.instructorReference && <details className="panel instructor-reference">
                         <summary>Earlier instructor reference: {active.instructorReference.points} / {active.instructorReference.maxPoints} (not the latest AI grade)</summary>
                         <div className="eyebrow">INSTRUCTOR REFERENCE GRADE</div>
@@ -1812,7 +1819,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                               <div>
                                 <h3>Criterion-level assessment</h3>
                                 <p>
-                                  Check the evidence and adjust where needed.
+                                  Check the evidence and adjust where needed. These are rubric scores before late-work deductions.
                                 </p>
                               </div>
                               <div className="total-score">
@@ -1832,7 +1839,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                                 </ul>
                               </div>
                             )}
-                            <fieldset disabled={!!busy}>
+                            <fieldset disabled={!!busy || active.exemption === "excused"}>
                               {a.criteria.map((c) => {
                                 const score = reviewScores.find(
                                   (s) => s.criterionId === c.id,
@@ -1929,7 +1936,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                               </span>
                               <button
                                 className="primary"
-                                disabled={!!busy}
+                                disabled={!!busy || active.exemption === "excused"}
                                 onClick={approveReview}
                               >
                                 <CheckCheck size={17} /> Mark reviewed

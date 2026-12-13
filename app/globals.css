@@ -2045,3 +2045,11 @@ label,
 .leniency-ticks button.selected { color: #fff; background: #176448; border-color: #176448; font-weight: 700; }
 .leniency-ticks button:focus-visible { outline: 2px solid #176448; outline-offset: 2px; }
 .leniency-ticks button:disabled { opacity: .45; }
+
+.deadline-control { margin-bottom: 18px; }
+.deadline-control p, .submission-timing p { font-size: .875rem; line-height: 1.5; }
+.deadline-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 14px; margin: 12px 0; }
+.deadline-fields label { display: grid; gap: 6px; font-size: .875rem; }
+.deadline-fields input, .deadline-fields select { min-width: 0; width: 100%; }
+.submission-timing { padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: #f5f8f6; min-width: 0; }
+.upload-list .submission-timing { grid-column: 1 / -1; width: 100%; }

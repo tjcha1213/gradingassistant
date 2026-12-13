@@ -125,3 +125,11 @@ test('grading applies requested leniency and returns the exact setting with the 
   const response = await POST(new Request('https://grading.example/api/ai', { method: 'POST', body: JSON.stringify(data) }));
   assert.equal(response.status, 200); assert.deepEqual((await response.json()).leniency, { enabled: true, level: 80 });
 });
+
+
+test('excused submissions never invoke grading or generate a zero', async () => {
+  const data = await request().json(); data.exemption = 'excused';
+  global.fetch = async () => { throw new Error('Must not grade excused work'); };
+  const response = await POST(new Request('https://grading.example/api/ai', { method: 'POST', body: JSON.stringify(data) }));
+  assert.equal(response.status, 422); const result = await response.json(); assert(result.error.includes('Excused')); assert.equal(result.scores, undefined);
+});
