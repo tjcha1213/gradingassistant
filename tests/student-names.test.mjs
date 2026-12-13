@@ -33,3 +33,13 @@ test('a mismatch between a document name and filename is visible for verificatio
   const result=await detectStudentName({...material,name:'Someone_Else.pdf'},'test-key');
   assert.equal(result.name,'Avery_Morgan');assert(result.note.includes('differs from the filename'));
 });
+
+test('Last, First filenames reverse correctly and strip spaced or underscored assignment labels', async () => {
+  for (const filename of ['Morgan, Avery - Assignment #2.pdf','Morgan, Avery.pdf','Morgan, Avery_Assignment2.pdf','Morgan, Avery - Assignment #2 (1).pdf']) {
+    assert.equal(filenameStudentName(filename).name, 'Avery_Morgan');
+    assert.equal((await detectStudentName({...material,name:filename})).name, 'Avery_Morgan');
+  }
+  assert.equal(filenameStudentName('de la Cruz, María-José - Assignment #2.pdf').name, 'María-José_de la Cruz');
+  assert.equal(filenameStudentName('CaseyRivera_Assignment2.pdf').name, 'Casey_Rivera');
+  assert.equal(filenameStudentName('Survey, Results - Assignment #2.pdf').name, '');
+});

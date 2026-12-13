@@ -1481,6 +1481,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                           }
                         />
                         {s.nameDetectionNote && <small className="name-detection-note">{s.nameDetectionNote}</small>}
+                        {filenameStudentName(s.filename).name && s.name !== filenameStudentName(s.filename).name && <button type="button" className="text-button" disabled={!!busy} aria-label={`Use filename name for ${s.filename}`} onClick={() => { const detected = filenameStudentName(s.filename); modifySubmission(s.id, v => ({ ...v, name: detected.name, nameSource: detected.source, nameDetectionNote: detected.note })); }}>Use {filenameStudentName(s.filename).name}</button>}
                       </label>
                       <label>
                         Student ID
