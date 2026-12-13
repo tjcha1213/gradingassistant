@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import {
   newAssignment,
+  applyGradingResult,
   canGradeSubmission,
   possible,
   total,
@@ -46,6 +47,7 @@ import { ACCEPT, extractFile } from "../lib/files";
 import { IMAGE_ACCEPT, rubricImageText } from "../lib/rubric-image";
 import { prepareMaterial, dataUrl } from "../lib/material-files";
 import { MATERIAL_ACCEPT, type MaterialRef } from "../lib/materials";
+import LatestGrade from "./latest-grade";
 import PerfectExamples from "./perfect-examples";
 import MaterialPreview from "./material-preview";
 import { calibrationExamples } from "../lib/calibration";
@@ -453,6 +455,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
     setError("");
     let current = a;
     let completed = 0;
+    const updatedScores: string[] = [];
     try {
       current = await persist(current);
       for (const item of queue) {
@@ -480,14 +483,9 @@ export default function Workspace({ displayName }: { displayName: string }) {
             },
             controller.current.signal,
           )) as Result;
-          next = {
-            ...item,
-            result,
-            status: "proposed",
-            error: undefined,
-            review: undefined,
-            feedback: undefined,
-          };
+          next = applyGradingResult(item, result, current.criteria);
+          updatedScores.push(`${item.name || item.filename}: ${total(result.scores)}/${possible(current.criteria)}`);
+          setNotice(`${item.name || item.filename}: ${total(result.scores)} / ${possible(current.criteria)} — latest grade updated.`);
         } catch (e) {
           if (stop.current) break;
           next = {
@@ -511,8 +509,9 @@ export default function Workspace({ displayName }: { displayName: string }) {
       }
       const failed = current.submissions.filter((s) => s.error).length;
       setNotice(
-        `${stop.current ? "Grading stopped. " : ""}${completed} of ${queue.length} processed.${failed ? ` ${failed} need attention.` : " Review the proposed grades before exporting."}`,
+        `${stop.current ? "Grading stopped. " : ""}${completed} of ${queue.length} processed. ${updatedScores.length ? `Updated scores: ${updatedScores.join("; ")}.` : "No new scores saved."}${failed ? ` ${failed} need attention.` : " Review the proposed grades before exporting."}`,
       );
+      if (queue[0]) setSelected(queue[0].id);
       setTab("review");
     } catch (e) {
       setError(
@@ -1523,6 +1522,7 @@ export default function Workspace({ displayName }: { displayName: string }) {
                       >
                         Review submission
                       </button>
+                      {s.result && <LatestGrade submission={s} criteria={a.criteria} compact />}
                       {s.result && <button className="secondary" disabled={!!busy || !aiReady || !a.confirmed || !canGradeSubmission(s)} aria-label={`Regrade ${s.name || s.filename}`} onClick={() => void gradeBatch(s.id)}><RotateCcw size={15} /> Regrade</button>}
                       <button
                         className="icon danger"
@@ -1666,13 +1666,13 @@ export default function Workspace({ displayName }: { displayName: string }) {
                         <span className="student-info">
                           <strong>{s.name || s.filename}</strong>
                           <small>{s.studentId || s.filename}</small>
-                          {s.instructorReference && <small>Instructor reference: {s.instructorReference.points}/{s.instructorReference.maxPoints}</small>}
+                          {s.result && <small>Latest AI grade · {new Date(s.result.gradedAt).toLocaleString()}</small>}
                           <span className={"badge " + s.status}>
                             {statusLabel[s.status]}
                           </span>
                         </span>
                         <span className="student-score">
-                          {s.result ? total(s.review ?? s.result.scores) : "—"}
+                          {s.result ? total(s.result.scores) : "—"}
                           {s.result && <small>/{possible(a.criteria)}</small>}
                         </span>
                       </button>
@@ -1712,13 +1712,14 @@ export default function Workspace({ displayName }: { displayName: string }) {
                         </span>
                         {active.result && <button className="secondary" disabled={!!busy || !aiReady || !a.confirmed || !canGradeSubmission(active)} onClick={() => void gradeBatch(active.id)}><RotateCcw size={16} /> Regrade submission</button>}
                       </div>
-                      {active.instructorReference && <section className="panel instructor-reference">
+                      <LatestGrade submission={active} criteria={a.criteria} />
+                      {active.instructorReference && <details className="panel instructor-reference">
+                        <summary>Earlier instructor reference: {active.instructorReference.points} / {active.instructorReference.maxPoints} (not the latest AI grade)</summary>
                         <div className="eyebrow">INSTRUCTOR REFERENCE GRADE</div>
                         <h3>{active.instructorReference.points} / {active.instructorReference.maxPoints}</h3>
                         <p className="reference-comment">{active.instructorReference.comment}</p>
                         <p className="muted">Your assessment is preserved separately from AI proposals and criterion-level review edits. Regrading does not change it.</p>
-                        {active.result && <p>AI proposal for comparison: {Math.round(total(active.result.scores) / possible(a.criteria) * active.instructorReference.maxPoints * 100) / 100} / {active.instructorReference.maxPoints}.</p>}
-                      </section>}
+                      </details>}
                       {active.error && (
                         <div className="alert error">
                           <AlertCircle size={18} />

@@ -43,6 +43,8 @@ export const submissionSchema = z.object({
   status: z.enum(["ready", "proposed", "reviewed", "error"]),
   error: z.string().max(2000).optional(),
   result: resultSchema.optional(),
+  gradingRun: z.number().int().nonnegative().optional(),
+  gradeHistory: z.array(z.object({ points: z.number().nonnegative(), maxPoints: z.number().positive(), gradedAt: z.string(), run: z.number().int().positive() })).max(20).optional(),
   review: z.array(scoreSchema).max(20).optional(),
   feedback: z.string().max(12000).optional(),
 });
@@ -200,4 +202,13 @@ export function exportCSV(a: Assignment, includeDrafts = false) {
 
 export function canGradeSubmission(s: Submission) {
   return (!!s.material || s.text.trim().length >= 20) && (s.sourceKind !== "screenshot" || s.extractionReviewed === true);
+}
+
+
+export function applyGradingResult(submission: Submission, result: Result, criteria: Criterion[]): Submission {
+  validateScores(result.scores, criteria);
+  const run = (submission.gradingRun ?? (submission.result ? 1 : 0)) + 1;
+  const history = [...(submission.gradeHistory ?? [])];
+  if (submission.result) history.push({ points: total(submission.result.scores), maxPoints: possible(criteria), gradedAt: submission.result.gradedAt, run: run - 1 });
+  return { ...submission, result, gradingRun: run, gradeHistory: history.slice(-20), status: "proposed", error: undefined, review: undefined, feedback: undefined };
 }

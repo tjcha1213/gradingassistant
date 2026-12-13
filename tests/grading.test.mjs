@@ -226,3 +226,19 @@ test("removed instructor examples stay excluded before the four-reference limit 
   const parsed = assignmentSchema.parse({ ...assignment, excludedCalibrationIds: ["0", "1"] });
   assert.deepEqual(parsed.excludedCalibrationIds, ["0", "1"]);
 });
+
+
+import { applyGradingResult } from "../lib/grading.ts";
+test("every regrade replaces the displayed result, resets review edits and preserves score history and instructor references", () => {
+  const result = (points, date) => ({ scores: criteria.map(c => ({ criterionId: c.id, points: c.maxPoints * points / 100, feedback: "Feedback", evidence: "" })), summary: "Current feedback", flags: [], model: "test", gradedAt: date });
+  const original = { ...assignment.submissions[0], result: result(70, "2026-01-01"), review: scores, status: "reviewed", instructorReference: { points: 4, maxPoints: 5, comment: "Earlier assessment", recordedAt: "2026-01-01" } };
+  const second = applyGradingResult(original, result(90, "2026-01-02"), criteria);
+  assert.equal(total(second.result.scores), 90); assert.equal(second.review, undefined); assert.equal(second.status, "proposed"); assert.equal(second.gradingRun, 2);
+  assert.equal(second.gradeHistory[0].points, 70); assert.equal(second.instructorReference.points, 4);
+  const third = applyGradingResult(second, result(95, "2026-01-03"), criteria);
+  assert.equal(total(third.result.scores), 95); assert.equal(third.gradingRun, 3);
+  assert.deepEqual(third.gradeHistory.map(h => h.points), [70, 90]);
+  assert.equal(assignmentSchema.parse({ ...assignment, submissions: [third] }).submissions[0].gradingRun, 3);
+  assert.throws(() => applyGradingResult(third, result(110, "2026-01-04"), criteria));
+  assert.equal(total(third.result.scores), 95);
+});

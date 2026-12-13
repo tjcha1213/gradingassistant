@@ -2003,3 +2003,11 @@ label,
 .reference-comment { white-space: pre-wrap; line-height: 1.6; }
 
 .name-detection-note { display: block; margin-top: 6px; line-height: 1.4; font-size: .8rem; color: var(--muted); }
+
+.latest-grade { background: #eef8f2; border: 2px solid #176448; padding: 20px; border-radius: 12px; min-width: 0; }
+.latest-grade-total { display: block; font-size: 2.75rem; line-height: 1.2; color: #125337; margin: 10px 0; }
+.latest-grade-total span { font-size: 1.5rem; }
+.latest-grade p { margin: 8px 0; font-size: .9rem; line-height: 1.5; }
+.latest-grade.compact { padding: 12px; }
+.latest-grade.compact .latest-grade-total { font-size: 1.8rem; }
+.latest-grade li { margin: 8px 0; }
