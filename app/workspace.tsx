@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   BookOpen,
   Check,
@@ -26,6 +27,7 @@ import {
   Save,
   Square,
   CheckCircle2,
+  MessageSquareText,
 } from "lucide-react";
 import {
   newAssignment,
@@ -713,6 +715,16 @@ export default function Workspace({ displayName }: { displayName: string }) {
         <button className="nav-item" onClick={() => setSettings(true)}>
           <SlidersHorizontal size={19} /> Workspace settings
         </button>
+        <Link
+          className="nav-item"
+          href="/refine"
+          aria-label="Open text refiner"
+          onClick={(event) => {
+            if (!canLeave()) event.preventDefault();
+          }}
+        >
+          <MessageSquareText size={19} /> Text refiner
+        </Link>
         <div className="sidebar-section">
           <span>YOUR ASSIGNMENTS</span>
           <button

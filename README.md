@@ -11,6 +11,12 @@ A private assignment-grading workspace for TA/TF work. Source repository: https:
 5. Review the extracted text and suggested scores. Edit scores and feedback, mark the submission reviewed, and save changes. Original suggestions remain separate from instructor edits.
 6. Export reviewed grades as CSV. Unreviewed drafts are excluded unless explicitly selected. Export an assignment JSON backup from Workspace settings when needed.
 
+The separate **Text refiner** page polishes rough instructor feedback into clear,
+student-facing language. Instructors can choose a supportive, balanced, or direct
+tone, add specific editing direction, revise the result, and copy it for use
+elsewhere. Refinement preserves scores, dates, requirements, and substantive
+feedback; instructors must verify the final message before sharing it.
+
 The example assignment contains fictional students and illustrative scores. It is not evidence of a live AI evaluation. Real uploads are never assigned sample or keyword-based fallback scores.
 
 ## Live AI connection
